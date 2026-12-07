@@ -140,7 +140,15 @@ export class HeadscaleClient {
 
   async listNodes(user?: string): Promise<HeadscaleNode[]> {
     const query = user ? `?user=${encodeURIComponent(sanitizeHeadscaleUsername(user))}` : '';
-    const data = await this.request<{ nodes?: Array<Record<string, unknown>> }>(`/api/v1/node${query}`);
+    let data: { nodes?: Array<Record<string, unknown>> };
+    try {
+      data = await this.request<{ nodes?: Array<Record<string, unknown>> }>(`/api/v1/node${query}`);
+    } catch (err) {
+      if (user && err instanceof Error && err.message.toLowerCase().includes('user not found')) {
+        return [];
+      }
+      throw err;
+    }
     return (data.nodes || []).map((n) => {
       const userObj = n.user as { name?: string } | string | undefined;
       const userName = typeof userObj === 'string' ? userObj : String(userObj?.name ?? '');
@@ -270,19 +278,30 @@ export class HeadscaleClient {
   }
 
   async listRoutes(): Promise<HeadscaleRoute[]> {
-    const data = await this.request<{ routes?: Array<Record<string, unknown>> }>('/api/v1/routes');
-    return (data.routes || []).map((r) => {
-      const node = (r.node || {}) as { id?: string | number; givenName?: string; name?: string };
-      return {
-        id: String(r.id ?? ''),
-        nodeId: String(node.id ?? ''),
-        nodeName: String(node.givenName ?? node.name ?? ''),
-        prefix: String(r.prefix ?? ''),
-        advertised: Boolean(r.advertised),
-        enabled: Boolean(r.enabled),
-        isPrimary: Boolean(r.isPrimary),
-      };
-    });
+    const data = await this.request<{ nodes?: Array<Record<string, unknown>> }>('/api/v1/node');
+    const out: HeadscaleRoute[] = [];
+    for (const n of data.nodes || []) {
+      const nodeId = String(n.id ?? '');
+      const nodeName = String(n.givenName ?? n.given_name ?? n.name ?? '');
+      const available = Array.isArray(n.availableRoutes) ? n.availableRoutes.map(String) : [];
+      const approved = new Set(Array.isArray(n.approvedRoutes) ? n.approvedRoutes.map(String) : []);
+      const subnet = new Set(Array.isArray(n.subnetRoutes) ? n.subnetRoutes.map(String) : []);
+      const allPrefixes = Array.from(new Set([...available, ...approved, ...subnet]));
+      for (const prefix of allPrefixes) {
+        if (!prefix || prefix === '0.0.0.0/0' || prefix === '::/0') continue;
+        const enabled = approved.has(prefix) || subnet.has(prefix);
+        out.push({
+          id: `${nodeId}:${prefix}`,
+          nodeId,
+          nodeName,
+          prefix,
+          advertised: available.includes(prefix),
+          enabled,
+          isPrimary: enabled,
+        });
+      }
+    }
+    return out;
   }
 
   async setPolicy(policyHuJson: string): Promise<void> {

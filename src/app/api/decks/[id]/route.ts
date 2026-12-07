@@ -36,6 +36,16 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     return NextResponse.json({ error: 'Invalid device update request' }, { status: 400 });
   }
 
+  if (
+    ['quarantine', 'unquarantine', 'block'].includes(parsed.data.action) &&
+    !user.isAdmin
+  ) {
+    return NextResponse.json(
+      { error: 'Only administrators can quarantine, release, or block devices.' },
+      { status: 403 }
+    );
+  }
+
   try {
     const hs = new HeadscaleClient(cfg);
     const node = await assertNodeAccess(hs, id, user.username, user.isAdmin);
@@ -50,12 +60,6 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     } else if (parsed.data.action === 'expire') {
       await hs.expireNode(id);
     } else {
-      if (!user.isAdmin) {
-        return NextResponse.json(
-          { error: 'Only administrators can quarantine, release, or block devices.' },
-          { status: 403 }
-        );
-      }
       const existingTags = Array.from(new Set([...node.forcedTags, ...node.validTags]));
       if (parsed.data.action === 'quarantine') {
         await hs.setNodeTags(id, [...existingTags, 'tag:quarantined']);

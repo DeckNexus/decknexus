@@ -89,8 +89,10 @@ export class LdapDirectoryClient {
       });
       const entry = searchEntries[0];
       const displayName =
-        String(entry?.displayName || entry?.cn || username);
-      const email = entry?.mail ? String(entry.mail) : undefined;
+        asStringArray(entry?.displayName)[0] ||
+        asStringArray(entry?.cn)[0] ||
+        username;
+      const email = asStringArray(entry?.mail)[0];
       const groups = await this.getUserGroupsWithClient(client, username);
       return {
         username,
