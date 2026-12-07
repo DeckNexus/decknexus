@@ -202,6 +202,21 @@ export class HeadscaleClient {
     await this.request(`/api/v1/node/${nodeId}/expire`, { method: 'POST' });
   }
 
+  async setNodeTags(nodeId: string, tags: string[]): Promise<void> {
+    if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
+    const cleanTags = Array.from(
+      new Set(
+        tags
+          .map((t) => t.trim().toLowerCase())
+          .filter((t) => /^tag:[a-z0-9-]+$/.test(t))
+      )
+    );
+    await this.request(`/api/v1/node/${nodeId}/tags`, {
+      method: 'POST',
+      body: JSON.stringify({ tags: cleanTags }),
+    });
+  }
+
   async createPreAuthKey(opts: {
     user: string;
     reusable?: boolean;

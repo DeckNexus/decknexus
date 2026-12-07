@@ -25,6 +25,7 @@ export async function GET(req: Request) {
         preAuthKeys,
         headscalePublicUrl: cfg.headscalePublicUrl,
         maxDevicesPerUser: cfg.maxDevicesPerUser,
+        isAdmin: user.isAdmin,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

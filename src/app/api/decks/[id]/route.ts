@@ -5,7 +5,7 @@ import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { getSessionUser } from '@/lib/session';
 
 const PatchSchema = z.object({
-  action: z.enum(['rename', 'expire']),
+  action: z.enum(['rename', 'expire', 'quarantine', 'unquarantine', 'block']),
   name: z.string().trim().min(1).max(63).optional(),
 });
 
@@ -47,8 +47,27 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         return NextResponse.json({ error: 'New device name is required' }, { status: 400 });
       }
       await hs.renameNode(id, parsed.data.name);
-    } else {
+    } else if (parsed.data.action === 'expire') {
       await hs.expireNode(id);
+    } else {
+      if (!user.isAdmin) {
+        return NextResponse.json(
+          { error: 'Only administrators can quarantine, release, or block devices.' },
+          { status: 403 }
+        );
+      }
+      const existingTags = Array.from(new Set([...node.forcedTags, ...node.validTags]));
+      if (parsed.data.action === 'quarantine') {
+        await hs.setNodeTags(id, [...existingTags, 'tag:quarantined']);
+      } else if (parsed.data.action === 'unquarantine') {
+        await hs.setNodeTags(
+          id,
+          existingTags.filter((t) => t !== 'tag:quarantined')
+        );
+      } else if (parsed.data.action === 'block') {
+        await hs.setNodeTags(id, [...existingTags, 'tag:quarantined']);
+        await hs.expireNode(id);
+      }
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

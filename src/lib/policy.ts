@@ -86,6 +86,7 @@ export function compileHeadscaleAclPolicy(
 
   const tagOwners: Record<string, string[]> = {
     'tag:axonwall-router': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
+    'tag:quarantined': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
   };
 
   const acls: CompiledHeadscalePolicy['acls'] = [

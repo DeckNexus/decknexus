@@ -63,6 +63,8 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
     );
 
     expect(policy.groups['group:ops-oltorf']).toEqual(['bob@', 'carol@']);
+    expect(policy.tagOwners['tag:quarantined']).toContain('group:decknexus-admins');
+    expect(policy.acls.some((rule) => rule.src.includes('tag:quarantined'))).toBe(false);
     expect(policy.acls).toContainEqual({
       action: 'accept',
       src: ['group:ops-oltorf'],
