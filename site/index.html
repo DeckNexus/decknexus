@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeckNexus — Headscale Mesh Portal &amp; Multi-Network Access Nexus</title>
+  <meta name="description" content="Standalone Next.js self-service portal for Headscale with deep Axonwall OpenLDAP &amp; group-based firewall ACL integration." />
+  <style>
+    :root {
+      --bg: #06080f;
+      --panel: #0c1222;
+      --border: rgba(34, 211, 238, 0.22);
+      --cyan: #22d3ee;
+      --violet: #a855f7;
+      --emerald: #10b981;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(34,211,238,0.12), transparent 38%),
+        radial-gradient(circle at 85% 15%, rgba(168,85,247,0.12), transparent 40%),
+        linear-gradient(rgba(34,211,238,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34,211,238,0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 20px 80px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 36px; }
+    .brand { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; font-size: 1.25rem; letter-spacing: 0.08em; color: var(--cyan); }
+    .brand span { color: var(--violet); }
+    .nav a { color: var(--muted); text-decoration: none; font-family: ui-monospace, monospace; font-size: 0.85rem; margin-left: 20px; }
+    .nav a:hover { color: var(--cyan); }
+    .hero { text-align: center; padding: 44px 0 56px; }
+    .badge {
+      display: inline-block; padding: 5px 12px; border-radius: 999px;
+      background: rgba(34,211,238,0.1); border: 1px solid var(--border);
+      color: var(--cyan); font-family: ui-monospace, monospace; font-size: 0.78rem; margin-bottom: 18px;
+    }
+    h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); line-height: 1.15; margin-bottom: 16px; }
+    h1 em { font-style: normal; background: linear-gradient(90deg, var(--cyan), var(--violet)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .hero p { max-width: 680px; margin: 0 auto 28px; color: var(--muted); font-size: 1.05rem; }
+    .cta { display: inline-flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    .btn {
+      padding: 11px 22px; border-radius: 10px; font-family: ui-monospace, monospace;
+      font-size: 0.88rem; font-weight: 700; text-decoration: none; transition: transform 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary { background: linear-gradient(90deg, var(--cyan), var(--violet)); color: #050811; }
+    .btn-secondary { background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 24px; }
+    .card {
+      background: rgba(12,18,34,0.88); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px;
+    }
+    .card h3 { font-family: ui-monospace, monospace; font-size: 0.98rem; color: var(--cyan); margin-bottom: 8px; }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+    .code {
+      margin-top: 44px; background: #070b16; border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+      font-family: ui-monospace, monospace; font-size: 0.84rem; overflow-x: auto;
+    }
+    .code pre { color: #bae6fd; }
+    footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid rgba(148,163,184,0.15); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-family: ui-monospace, monospace; font-size: 0.8rem; color: var(--muted); }
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">DECK<span>NEXUS</span></div>
+      <nav class="nav">
+        <a href="#features">Features</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="https://github.com/DeckNexus/decknexus">GitHub</a>
+        <a href="https://axonwall.com">Axonwall</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div class="badge">HEADSCALE PORTAL • OPENLDAP • AXONWALL PLUGIN</div>
+      <h1>Jack Your <em>Deck</em> Into Every Private Network at Once.</h1>
+      <p>
+        DeckNexus is a standalone Next.js portal for Headscale with deep Axonwall OpenLDAP &amp;
+        firewall integration. Register devices in seconds, organize users into LDAP groups, and
+        automatically enforce group-scoped access across every data center behind your firewalls.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/DeckNexus/decknexus">View on GitHub</a>
+        <a class="btn btn-secondary" href="#quickstart">Deploy on portal.example.com</a>
+      </div>
+    </section>
+
+    <section id="features" class="grid">
+      <div class="card">
+        <h3>01 / MY DECKS</h3>
+        <p>Mint single-use Pre-Auth Keys with copyable <code>tailscale up</code> commands and QR codes, or bind existing <code>mkey:</code> nodes directly to your account.</p>
+      </div>
+      <div class="card">
+        <h3>02 / THE NEXUS</h3>
+        <p>Live visibility into every subnet advertised by your Axonwall routers, showing granted vs. restricted networks derived from your LDAP groups.</p>
+      </div>
+      <div class="card">
+        <h3>03 / LDAP &amp; HEADSCALE ACL SYNC</h3>
+        <p>Create and manage OpenLDAP <code>posixGroup</code> memberships and push deterministic HuJSON ACL rules straight to Headscale.</p>
+      </div>
+      <div class="card">
+        <h3>04 / FAIL-CLOSED BY DEFAULT</h3>
+        <p>Account signup, forgot-password resets, and self-service password changes are all locked off by default unless an administrator opts in.</p>
+      </div>
+      <div class="card">
+        <h3>05 / CUSTOM PORTAL DOMAINS</h3>
+        <p>Deploy at <code>portal.example.com</code> with automatic Caddy Let&rsquo;s Encrypt TLS or Cloudflare Origin CA certificates under Full (Strict).</p>
+      </div>
+      <div class="card">
+        <h3>06 / AXONWALL PLUGIN READY</h3>
+        <p>Ships with a validated <code>catalog.json</code>, <code>plugins/decknexus/</code> manifest, LDAP service-account spec, and nftables/Caddy compiler.</p>
+      </div>
+    </section>
+
+    <section id="quickstart" class="code">
+      <pre># Standalone deployment with any Headscale server
+git clone https://github.com/DeckNexus/decknexus.git
+cd decknexus && pnpm install && pnpm build
+
+DECKNEXUS_PUBLIC_URL=https://portal.example.com \
+DECKNEXUS_HEADSCALE_PUBLIC_URL=https://mesh.example.com \
+DECKNEXUS_HEADSCALE_API_URL=http://127.0.0.1:8080 \
+DECKNEXUS_HEADSCALE_API_KEY=&lt;your-headscale-api-key&gt; \
+DECKNEXUS_AUTH_MODE=ldap \
+DECKNEXUS_LDAP_URL=ldap://127.0.0.1:389 \
+DECKNEXUS_LDAP_BASE_DN=dc=axonwall,dc=local \
+DECKNEXUS_SESSION_SECRET=$(openssl rand -hex 32) \
+node .next/standalone/server.js</pre>
+    </section>
+
+    <footer>
+      <span>DeckNexus • Open-Source Headscale Portal</span>
+      <span>Built for <a href="https://axonwall.com">Axonwall</a> &amp; Headscale</span>
+    </footer>
+  </div>
+</body>
+</html>

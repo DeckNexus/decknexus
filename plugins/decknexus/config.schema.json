@@ -1,0 +1,81 @@
+{
+  "$id": "https://decknexus.axonwall.com/schemas/decknexus.config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeckNexus Portal config (DesiredState decknexus)",
+  "description": "Configuration for the DeckNexus Headscale self-service & LDAP group access portal.",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable DeckNexus portal service, Caddy vhost, and Headscale ACL sync."
+    },
+    "domain": {
+      "type": "string",
+      "default": "portal.axonwall.local",
+      "description": "Public hostname serving the DeckNexus portal (e.g. portal.example.com)."
+    },
+    "headscalePublicUrl": {
+      "type": "string",
+      "default": "https://mesh.axonwall.local",
+      "description": "Public Headscale coordination URL displayed in tailscale up commands."
+    },
+    "headscaleApiUrl": {
+      "type": "string",
+      "default": "http://127.0.0.1:8080",
+      "description": "Internal Headscale REST API endpoint."
+    },
+    "listenPort": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535,
+      "default": 3100
+    },
+    "tlsMode": {
+      "type": "string",
+      "enum": ["acme", "origin-cert"],
+      "default": "acme",
+      "description": "TLS mode for Caddy: automatic Let's Encrypt ACME or Cloudflare Origin CA cert."
+    },
+    "tlsCertPath": {
+      "type": "string",
+      "default": "/etc/axonwall/certs/decknexus-origin.crt"
+    },
+    "tlsKeyPath": {
+      "type": "string",
+      "default": "/etc/axonwall/certs/decknexus-origin.key"
+    },
+    "allowSignup": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowPasswordReset": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowPasswordChange": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowDeviceRegistration": {
+      "type": "boolean",
+      "default": true
+    },
+    "groupCreationPolicy": {
+      "type": "string",
+      "enum": ["admins", "delegated", "disabled"],
+      "default": "admins"
+    },
+    "maxDevicesPerUser": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 10
+    },
+    "exposeWanHttps": {
+      "type": "boolean",
+      "default": true,
+      "description": "Allow inbound HTTPS (TCP 443) to the portal from WAN."
+    }
+  }
+}

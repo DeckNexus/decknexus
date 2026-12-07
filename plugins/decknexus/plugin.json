@@ -1,0 +1,67 @@
+{
+  "author": "DeckNexus / Axonwall Community",
+  "binDirs": [],
+  "binaries": [],
+  "category": "extension",
+  "cliBinaries": [],
+  "defaultEnabled": false,
+  "dependencies": [],
+  "description": "DeckNexus — Standalone Next.js self-service portal for Headscale (dependent on Headscale) with deep Axonwall OpenLDAP user/group integration, custom domain routing, and group-based firewall ACL sync.",
+  "env": {
+    "DECKNEXUS_ENV_FILE": "/etc/axonwall/decknexus/decknexus.env"
+  },
+  "id": "decknexus",
+  "ldapIntegration": {
+    "enabledByDefault": true,
+    "groups": [
+      {
+        "cn": "decknexus-admins",
+        "gidNumber": 12100,
+        "role": "admin"
+      },
+      {
+        "cn": "decknexus-operators",
+        "gidNumber": 12101,
+        "role": "operator"
+      },
+      {
+        "cn": "decknexus-users",
+        "gidNumber": 12102,
+        "role": "readonly"
+      }
+    ],
+    "serviceAccountCn": "decknexus"
+  },
+  "menuEntry": {
+    "icon": "Terminal",
+    "path": "/vpn/decknexus",
+    "title": "DeckNexus Portal"
+  },
+  "name": "DeckNexus Headscale Portal",
+  "nftHooks": [
+    {
+      "chain": "decknexus",
+      "priority": 15,
+      "table": "inet filter"
+    }
+  ],
+  "packages": {
+    "alpine": ["nodejs"],
+    "arch": ["nodejs"],
+    "debian": ["nodejs"]
+  },
+  "privileges": [
+    "vpn.admin",
+    "directory.read",
+    "directory.write",
+    "network.proxy"
+  ],
+  "source": {
+    "official": false,
+    "repo": "DeckNexus/decknexus",
+    "url": "https://github.com/DeckNexus/decknexus",
+    "verification": {}
+  },
+  "systemdUnits": ["decknexus.service"],
+  "version": "0.1.0"
+}

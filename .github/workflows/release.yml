@@ -1,0 +1,59 @@
+name: Release Standalone Tarball
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify tests & plugin catalog
+        run: |
+          pnpm test:plugin
+          pnpm typecheck
+          pnpm test
+
+      - name: Build Next.js standalone bundle
+        run: pnpm build
+
+      - name: Package standalone archive & SHA256SUMS
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="dist/decknexus-${TAG}"
+          mkdir -p "${STAGE}"
+          cp -r .next/standalone/. "${STAGE}/"
+          mkdir -p "${STAGE}/.next"
+          cp -r .next/static "${STAGE}/.next/static"
+          if [ -d public ]; then cp -r public "${STAGE}/public"; fi
+          tar -C dist -czf "dist/decknexus-${TAG}-linux-amd64.tar.gz" "decknexus-${TAG}"
+          (cd dist && sha256sum "decknexus-${TAG}-linux-amd64.tar.gz" > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/decknexus-*-linux-amd64.tar.gz
+            dist/SHA256SUMS
+          generate_release_notes: true
