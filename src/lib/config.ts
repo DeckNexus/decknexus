@@ -21,6 +21,19 @@ function readSecretFromEnvOrFile(envVal: string | undefined, filePath: string | 
   return '';
 }
 
+export function normalizeEluvixUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+  return cleaned.replace(/^(https?:\/\/)localhost(?=(?::\d+)?(?:\/|$))/i, '$1127.0.0.1');
+}
+
+export const ELUVIX_TIERS = [
+  'auto',
+  'eluvix/fast-local',
+  'eluvix/code-specialist',
+  'eluvix/heavy-reasoning',
+  'eluvix/frontier-verified',
+] as const;
+
 export const GroupCreationPolicySchema = z.enum(['admins', 'delegated', 'disabled']);
 export type GroupCreationPolicy = z.infer<typeof GroupCreationPolicySchema>;
 
@@ -33,6 +46,16 @@ export interface DeckNexusConfig {
   headscalePublicUrl: string;
   headscaleApiUrl: string;
   headscaleApiKey: string;
+  watchtalkApiUrl: string;
+  watchtalkAdminToken: string;
+  watchtalkTailnetWsUrl: string;
+  watchtalkWanWsUrl: string;
+  eluvixApiUrl: string;
+  eluvixAdminKey: string;
+  defaultTier: string;
+  defaultDailySpendUsd: number;
+  edgeAccessClientId: string;
+  edgeAccessClientSecret: string;
   authMode: AuthMode;
   ldapUrl: string;
   ldapBaseDn: string;
@@ -56,28 +79,28 @@ export interface DeckNexusConfig {
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): DeckNexusConfig {
-  const publicUrl = (env.DECKNEXUS_PUBLIC_URL || 'http://localhost:3100').replace(/\/+$/, '');
-  const headscalePublicUrl = (env.DECKNEXUS_HEADSCALE_PUBLIC_URL || 'https://mesh.axonwall.com').replace(/\/+$/, '');
-  const headscaleApiUrl = (env.DECKNEXUS_HEADSCALE_API_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+  const publicUrl = (env.DECKNEXUS_PUBLIC_URL || env.VOXNEXUS_PUBLIC_URL || 'http://localhost:3100').replace(/\/+$/, '');
+  const headscalePublicUrl = (env.DECKNEXUS_HEADSCALE_PUBLIC_URL || env.VOXNEXUS_HEADSCALE_PUBLIC_URL || 'https://mesh.axonwall.com').replace(/\/+$/, '');
+  const headscaleApiUrl = (env.DECKNEXUS_HEADSCALE_API_URL || env.VOXNEXUS_HEADSCALE_API_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
   const headscaleApiKey = readSecretFromEnvOrFile(
-    env.DECKNEXUS_HEADSCALE_API_KEY,
-    env.DECKNEXUS_HEADSCALE_API_KEY_FILE
+    env.DECKNEXUS_HEADSCALE_API_KEY || env.VOXNEXUS_HEADSCALE_API_KEY,
+    env.DECKNEXUS_HEADSCALE_API_KEY_FILE || env.VOXNEXUS_HEADSCALE_API_KEY_FILE
   );
 
-  const authModeParsed = AuthModeSchema.safeParse((env.DECKNEXUS_AUTH_MODE || 'ldap').toLowerCase());
+  const authModeParsed = AuthModeSchema.safeParse((env.DECKNEXUS_AUTH_MODE || env.VOXNEXUS_AUTH_MODE || 'ldap').toLowerCase());
   const authMode: AuthMode = authModeParsed.success ? authModeParsed.data : 'ldap';
 
-  const ldapBaseDn = (env.DECKNEXUS_LDAP_BASE_DN || 'dc=axonwall,dc=local').trim();
+  const ldapBaseDn = (env.DECKNEXUS_LDAP_BASE_DN || env.VOXNEXUS_LDAP_BASE_DN || 'dc=axonwall,dc=local').trim();
   const ldapBindPassword = readSecretFromEnvOrFile(
-    env.DECKNEXUS_LDAP_BIND_PASSWORD,
-    env.DECKNEXUS_LDAP_BIND_PASSWORD_FILE
+    env.DECKNEXUS_LDAP_BIND_PASSWORD || env.VOXNEXUS_LDAP_BIND_PASSWORD,
+    env.DECKNEXUS_LDAP_BIND_PASSWORD_FILE || env.VOXNEXUS_LDAP_BIND_PASSWORD_FILE
   );
   const sessionSecret = readSecretFromEnvOrFile(
-    env.DECKNEXUS_SESSION_SECRET,
-    env.DECKNEXUS_SESSION_SECRET_FILE
+    env.DECKNEXUS_SESSION_SECRET || env.VOXNEXUS_SESSION_SECRET,
+    env.DECKNEXUS_SESSION_SECRET_FILE || env.VOXNEXUS_SESSION_SECRET_FILE
   );
 
-  const adminGroupsRaw = env.DECKNEXUS_ADMIN_GROUPS || 'decknexus-admins,axonwall-admins,admins';
+  const adminGroupsRaw = env.DECKNEXUS_ADMIN_GROUPS || env.VOXNEXUS_ADMIN_GROUPS || 'decknexus-admins,axonwall-admins,admins';
   const adminGroups = adminGroupsRaw
     .split(',')
     .map((s) => s.trim().toLowerCase())
@@ -93,21 +116,46 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ? maxDevicesRaw
     : 10;
 
-  const sessionTtlRaw = Number.parseInt(env.DECKNEXUS_SESSION_TTL_SECONDS || '43200', 10);
+  const spendRaw = Number.parseFloat(env.DECKNEXUS_DEFAULT_DAILY_SPEND_USD || env.VOXNEXUS_DEFAULT_DAILY_SPEND_USD || '5');
+  const defaultDailySpendUsd = Number.isFinite(spendRaw) && spendRaw >= 0 ? spendRaw : 5;
+
+  const sessionTtlRaw = Number.parseInt(env.DECKNEXUS_SESSION_TTL_SECONDS || env.VOXNEXUS_SESSION_TTL_SECONDS || '43200', 10);
   const sessionTtlSeconds = Number.isFinite(sessionTtlRaw) && sessionTtlRaw >= 300 ? sessionTtlRaw : 43200;
 
   return {
-    portalName: (env.DECKNEXUS_PORTAL_NAME || 'DeckNexus').trim(),
+    portalName: (env.DECKNEXUS_PORTAL_NAME || env.VOXNEXUS_PORTAL_NAME || 'DeckNexus').trim(),
     publicUrl,
     headscalePublicUrl,
     headscaleApiUrl,
     headscaleApiKey,
+    watchtalkApiUrl: (env.DECKNEXUS_WATCHTALK_API_URL || env.VOXNEXUS_WATCHTALK_API_URL || 'http://127.0.0.1:8765').replace(/\/+$/, ''),
+    watchtalkAdminToken: readSecretFromEnvOrFile(
+      env.DECKNEXUS_WATCHTALK_ADMIN_TOKEN || env.VOXNEXUS_WATCHTALK_ADMIN_TOKEN,
+      env.DECKNEXUS_WATCHTALK_ADMIN_TOKEN_FILE || env.VOXNEXUS_WATCHTALK_ADMIN_TOKEN_FILE
+    ),
+    watchtalkTailnetWsUrl: (env.DECKNEXUS_WATCHTALK_TAILNET_WS_URL || env.VOXNEXUS_WATCHTALK_TAILNET_WS_URL || 'wss://watch.mesh.axonwall.local/ws').trim(),
+    watchtalkWanWsUrl: (env.DECKNEXUS_WATCHTALK_WAN_WS_URL || env.VOXNEXUS_WATCHTALK_WAN_WS_URL || 'wss://watch.axonwall.local/ws').trim(),
+    eluvixApiUrl: normalizeEluvixUrl(env.DECKNEXUS_ELUVIX_API_URL || env.VOXNEXUS_ELUVIX_API_URL || 'https://127.0.0.1:3588'),
+    eluvixAdminKey: readSecretFromEnvOrFile(
+      env.DECKNEXUS_ELUVIX_ADMIN_KEY || env.VOXNEXUS_ELUVIX_ADMIN_KEY,
+      env.DECKNEXUS_ELUVIX_ADMIN_KEY_FILE || env.VOXNEXUS_ELUVIX_ADMIN_KEY_FILE
+    ),
+    defaultTier: (env.DECKNEXUS_DEFAULT_TIER || env.VOXNEXUS_DEFAULT_TIER || 'auto').trim(),
+    defaultDailySpendUsd,
+    edgeAccessClientId: readSecretFromEnvOrFile(
+      env.DECKNEXUS_EDGE_ACCESS_CLIENT_ID || env.VOXNEXUS_EDGE_ACCESS_CLIENT_ID,
+      env.DECKNEXUS_EDGE_ACCESS_CLIENT_ID_FILE || env.VOXNEXUS_EDGE_ACCESS_CLIENT_ID_FILE
+    ),
+    edgeAccessClientSecret: readSecretFromEnvOrFile(
+      env.DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET || env.VOXNEXUS_EDGE_ACCESS_CLIENT_SECRET,
+      env.DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET_FILE || env.VOXNEXUS_EDGE_ACCESS_CLIENT_SECRET_FILE
+    ),
     authMode,
-    ldapUrl: (env.DECKNEXUS_LDAP_URL || 'ldap://127.0.0.1:389').trim(),
+    ldapUrl: (env.DECKNEXUS_LDAP_URL || env.VOXNEXUS_LDAP_URL || 'ldap://127.0.0.1:389').trim(),
     ldapBaseDn,
-    ldapUsersOu: (env.DECKNEXUS_LDAP_USERS_OU || `ou=users,${ldapBaseDn}`).trim(),
-    ldapGroupsOu: (env.DECKNEXUS_LDAP_GROUPS_OU || `ou=groups,${ldapBaseDn}`).trim(),
-    ldapBindDn: (env.DECKNEXUS_LDAP_BIND_DN || `cn=decknexus,ou=services,${ldapBaseDn}`).trim(),
+    ldapUsersOu: (env.DECKNEXUS_LDAP_USERS_OU || env.VOXNEXUS_LDAP_USERS_OU || `ou=users,${ldapBaseDn}`).trim(),
+    ldapGroupsOu: (env.DECKNEXUS_LDAP_GROUPS_OU || env.VOXNEXUS_LDAP_GROUPS_OU || `ou=groups,${ldapBaseDn}`).trim(),
+    ldapBindDn: (env.DECKNEXUS_LDAP_BIND_DN || env.VOXNEXUS_LDAP_BIND_DN || `cn=decknexus,ou=services,${ldapBaseDn}`).trim(),
     ldapBindPassword,
     adminGroups,
     sessionSecret,
@@ -120,11 +168,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     groupCreationPolicy,
     maxDevicesPerUser,
     groupRulesPath: (env.DECKNEXUS_GROUP_RULES_PATH || '/var/lib/decknexus/group-rules.json').trim(),
-    headscalePolicyPath: (env.DECKNEXUS_HEADSCALE_POLICY_PATH || '/etc/headscale/acl.hujson').trim(),
-    standaloneAdminUser: (env.DECKNEXUS_STANDALONE_ADMIN_USER || 'admin').trim(),
+    headscalePolicyPath: (env.DECKNEXUS_HEADSCALE_POLICY_PATH || env.VOXNEXUS_HEADSCALE_POLICY_PATH || '/etc/headscale/acl.hujson').trim(),
+    standaloneAdminUser: (env.DECKNEXUS_STANDALONE_ADMIN_USER || env.VOXNEXUS_STANDALONE_ADMIN_USER || 'admin').trim(),
     standaloneAdminPassword: readSecretFromEnvOrFile(
-      env.DECKNEXUS_STANDALONE_ADMIN_PASSWORD,
-      env.DECKNEXUS_STANDALONE_ADMIN_PASSWORD_FILE
+      env.DECKNEXUS_STANDALONE_ADMIN_PASSWORD || env.VOXNEXUS_STANDALONE_ADMIN_PASSWORD,
+      env.DECKNEXUS_STANDALONE_ADMIN_PASSWORD_FILE || env.VOXNEXUS_STANDALONE_ADMIN_PASSWORD_FILE
     ),
   };
 }
@@ -134,6 +182,10 @@ export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
     portalName: cfg.portalName,
     publicUrl: cfg.publicUrl,
     headscalePublicUrl: cfg.headscalePublicUrl,
+    watchtalkTailnetWsUrl: cfg.watchtalkTailnetWsUrl,
+    watchtalkWanWsUrl: cfg.watchtalkWanWsUrl,
+    defaultTier: cfg.defaultTier,
+    tiers: [...ELUVIX_TIERS],
     authMode: cfg.authMode,
     features: {
       allowSignup: cfg.allowSignup,

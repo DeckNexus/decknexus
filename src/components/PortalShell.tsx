@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Cpu, Globe2, Shield, Users, LogOut, Terminal } from 'lucide-react';
+import { Cpu, Globe2, Shield, Users, LogOut, Terminal, Watch, Sparkles } from 'lucide-react';
 import type { SessionUser } from '@/lib/session';
 
 const NAV = [
   { href: '/decks', label: 'My Decks', icon: Cpu, desc: 'Devices & Keys' },
   { href: '/nexus', label: 'The Nexus', icon: Globe2, desc: 'Network Access' },
+  { href: '/watches', label: 'WatchTalk', icon: Watch, desc: 'Watches & Voice' },
+  { href: '/ai', label: 'Sovereign AI', icon: Sparkles, desc: 'Eluvix & Memory' },
   { href: '/groups', label: 'Groups & ACLs', icon: Users, desc: 'LDAP & Firewall' },
   { href: '/account', label: 'Account', icon: Shield, desc: 'Identity & Policy' },
 ];

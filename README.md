@@ -11,6 +11,8 @@
 ## Capabilities
 - **My Decks (`/decks`):** One-click Headscale Pre-Auth Key minting with copyable `tailscale up` CLI & QR code, `mkey:` registration, and per-user device lifecycle management.
 - **The Nexus (`/nexus`):** Visual multi-network access matrix showing every subnet advertised behind Axonwall routers (`GRANTED` vs `RESTRICTED`) based on LDAP group membership.
+- **WatchTalk (`/watches`):** Pair Wear OS watches with single-use 6-character codes & QR codes, mint phone Headscale keys, and revoke paired wearables.
+- **Sovereign AI (`/ai`):** Per-user scoped Eluvix `elx_` API key rotation, Switchyard routing tier selection, and episodic memory sync preferences.
 - **Groups & Firewall ACLs (`/groups`):** Create/manage OpenLDAP `posixGroup` entries, add/remove members, and compile + push Headscale HuJSON ACL policies (`group:<cn>` → `CIDR:port`).
 - **Fail-Closed Defaults:** Account creation (`DECKNEXUS_ALLOW_SIGNUP`), password resets (`DECKNEXUS_ALLOW_PASSWORD_RESET`), and authenticated password changes (`DECKNEXUS_ALLOW_PASSWORD_CHANGE`) all default to `false` unless explicitly enabled.
 

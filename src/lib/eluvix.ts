@@ -1,0 +1,157 @@
+import { loadConfig, type DeckNexusConfig } from './config';
+
+export interface EluvixKeyRecord {
+  id: string;
+  label: string;
+  key: string;
+  userId: string;
+  role: string;
+  scopes: string[];
+  maxDailySpendUsd?: number;
+  createdAt?: string;
+}
+
+export interface EluvixGatewayStatus {
+  reachable: boolean;
+  url: string;
+  modelCount: number;
+  chosenUpstream?: string;
+  chosenModel?: string;
+  localZeroCost?: boolean;
+  error?: string;
+}
+
+export function eluvixUserIdFor(username: string): string {
+  return `ldap:${username.trim().toLowerCase()}`;
+}
+
+export class EluvixAdminClient {
+  private readonly baseUrl: string;
+  private readonly adminKey: string;
+  private readonly defaultDailySpendUsd: number;
+
+  constructor(cfg: DeckNexusConfig = loadConfig()) {
+    this.baseUrl = cfg.eluvixApiUrl;
+    this.adminKey = cfg.eluvixAdminKey;
+    this.defaultDailySpendUsd = cfg.defaultDailySpendUsd;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (!this.adminKey) {
+      throw new Error('Eluvix admin key is not configured (DECKNEXUS_ELUVIX_ADMIN_KEY)');
+    }
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${this.adminKey}`,
+        'Content-Type': 'application/json',
+        ...(init.headers || {}),
+      },
+      cache: 'no-store',
+    });
+    const text = await res.text();
+    let parsed: unknown = {};
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { raw: text };
+      }
+    }
+    if (!res.ok) {
+      const msg =
+        typeof parsed === 'object' && parsed && 'error' in parsed
+          ? JSON.stringify((parsed as { error: unknown }).error)
+          : text || `Eluvix HTTP ${res.status}`;
+      throw new Error(`Eluvix API error (${res.status}): ${msg}`);
+    }
+    return parsed as T;
+  }
+
+  async listKeysForUser(username: string): Promise<EluvixKeyRecord[]> {
+    const targetUserId = eluvixUserIdFor(username);
+    const data = await this.request<{ data?: Array<Record<string, unknown>> }>('/api/v1/keys');
+    return (data.data || [])
+      .filter((k) => String(k.userId || '').toLowerCase() === targetUserId)
+      .map((k) => ({
+        id: String(k.id ?? ''),
+        label: String(k.label ?? ''),
+        key: String(k.key ?? ''),
+        userId: String(k.userId ?? ''),
+        role: String(k.role ?? 'operator'),
+        scopes: Array.isArray(k.scopes) ? k.scopes.map(String) : [],
+        maxDailySpendUsd: typeof k.maxDailySpendUsd === 'number' ? k.maxDailySpendUsd : undefined,
+        createdAt: typeof k.createdAt === 'string' ? k.createdAt : undefined,
+      }));
+  }
+
+  async mintUserKey(username: string, label = 'WatchTalk Voice Key'): Promise<EluvixKeyRecord> {
+    const userId = eluvixUserIdFor(username);
+    const created = await this.request<Record<string, unknown>>('/api/v1/keys', {
+      method: 'POST',
+      body: JSON.stringify({
+        label: `${label} (${username})`,
+        origin: 'client',
+        userId,
+        role: 'operator',
+        scopes: ['chat', 'audio'],
+        maxDailySpendUsd: this.defaultDailySpendUsd,
+      }),
+    });
+    return {
+      id: String(created.id ?? ''),
+      label: String(created.label ?? label),
+      key: String(created.key ?? ''),
+      userId: String(created.userId ?? userId),
+      role: String(created.role ?? 'operator'),
+      scopes: Array.isArray(created.scopes) ? created.scopes.map(String) : ['chat', 'audio'],
+      maxDailySpendUsd:
+        typeof created.maxDailySpendUsd === 'number' ? created.maxDailySpendUsd : this.defaultDailySpendUsd,
+      createdAt: typeof created.createdAt === 'string' ? created.createdAt : undefined,
+    };
+  }
+
+  async revokeKey(keyId: string): Promise<void> {
+    await this.request(`/api/v1/keys?id=${encodeURIComponent(keyId)}`, { method: 'DELETE' });
+  }
+
+  async rotateUserKey(username: string): Promise<EluvixKeyRecord> {
+    const existing = await this.listKeysForUser(username);
+    const minted = await this.mintUserKey(username);
+    for (const old of existing) {
+      if (old.id && old.id !== minted.id) {
+        await this.revokeKey(old.id).catch(() => undefined);
+      }
+    }
+    return minted;
+  }
+
+  async probeGateway(tier = 'auto'): Promise<EluvixGatewayStatus> {
+    try {
+      const modelsData = await this.request<{ data?: unknown[] }>('/api/v1/models');
+      const explain = await this.request<Record<string, unknown>>('/api/v1/route-explain', {
+        method: 'POST',
+        body: JSON.stringify({
+          model: tier,
+          messages: [{ role: 'user', content: 'Hello' }],
+        }),
+      });
+      const est = explain.estimatedCostPer1kTokens;
+      return {
+        reachable: true,
+        url: this.baseUrl,
+        modelCount: Array.isArray(modelsData.data) ? modelsData.data.length : 0,
+        chosenUpstream: String(explain.chosenUpstreamId || explain.upstreamId || ''),
+        chosenModel: String(explain.chosenModel || explain.model || ''),
+        localZeroCost: typeof est === 'number' ? est <= 0 : Boolean(explain.local),
+      };
+    } catch (err) {
+      return {
+        reachable: false,
+        url: this.baseUrl,
+        modelCount: 0,
+        error: err instanceof Error ? err.message : 'Eluvix gateway unreachable',
+      };
+    }
+  }
+}

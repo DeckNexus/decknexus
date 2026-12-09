@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
 import { extractNodeRegistrationKey, sanitizeHeadscaleUsername } from '../headscale';
-import { assertValidLdapIdent, escapeLdapFilterValue } from '../ldap';
+import { assertValidLdapIdent, escapeLdapFilterValue, normalizeSshPublicKeys, validateSshPublicKey } from '../ldap';
 import { compileHeadscaleAclPolicy, evaluateUserNetworkAccess } from '../policy';
 
 describe('DeckNexus fail-closed config defaults', () => {
@@ -86,5 +86,54 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
     expect(matrix[0].granted).toBe(true);
     expect(matrix[0].grantedBy).toEqual(['ops-oltorf']);
     expect(matrix[1].granted).toBe(false);
+  });
+});
+
+describe('LDAP SSH public key validation & normalization', () => {
+  const validPayload = 'A'.repeat(68);
+
+  it('accepts supported OpenSSH key types and normalizes whitespace and comments', () => {
+    const edKey = `  ssh-ed25519   ${validPayload}   alice@laptop  workstation  `;
+    expect(validateSshPublicKey(edKey)).toBe(`ssh-ed25519 ${validPayload} alice@laptop workstation`);
+
+    const rsaKey = `ssh-rsa ${validPayload}`;
+    expect(validateSshPublicKey(rsaKey)).toBe(rsaKey);
+
+    const ecdsaKey = `ecdsa-sha2-nistp256 ${validPayload} yubikey`;
+    expect(validateSshPublicKey(ecdsaKey)).toBe(ecdsaKey);
+
+    const skEdKey = `sk-ssh-ed25519@openssh.com ${validPayload} fido2`;
+    expect(validateSshPublicKey(skEdKey)).toBe(skEdKey);
+
+    const skEcdsaKey = `sk-ecdsa-sha2-nistp256@openssh.com ${validPayload} fido2`;
+    expect(validateSshPublicKey(skEcdsaKey)).toBe(skEcdsaKey);
+  });
+
+  it('rejects private keys, control characters, unsupported types, and invalid base64', () => {
+    expect(() =>
+      validateSshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----')
+    ).toThrow();
+    expect(() =>
+      validateSshPublicKey(`ssh-ed25519 ${validPayload}\nssh-ed25519 ${validPayload}`)
+    ).toThrow(/control characters/i);
+    expect(() =>
+      validateSshPublicKey(`ssh-dss ${validPayload} legacy`)
+    ).toThrow(/Unsupported SSH key type/i);
+    expect(() =>
+      validateSshPublicKey('ssh-ed25519 not-valid-base64!')
+    ).toThrow(/base64/i);
+    expect(() =>
+      validateSshPublicKey('ssh-ed25519 AAAA')
+    ).toThrow(/base64/i);
+    expect(() => validateSshPublicKey('   ')).toThrow(/empty/i);
+  });
+
+  it('deduplicates keys while preserving order and enforces maxKeys limit', () => {
+    const k1 = `ssh-ed25519 ${validPayload} one`;
+    const k2 = `ssh-rsa ${'B'.repeat(68)} two`;
+    expect(normalizeSshPublicKeys([`  ${k1} `, k2, k1])).toEqual([k1, k2]);
+
+    const tooMany = Array.from({ length: 21 }, (_, i) => `ssh-ed25519 ${validPayload} k${i}`);
+    expect(() => normalizeSshPublicKeys(tooMany)).toThrow(/Maximum of 20/i);
   });
 });

@@ -17,6 +17,68 @@ export interface LdapGroupRecord {
   members: string[];
 }
 
+export const SUPPORTED_SSH_KEY_TYPES = [
+  'ssh-ed25519',
+  'ssh-rsa',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'sk-ssh-ed25519@openssh.com',
+  'sk-ecdsa-sha2-nistp256@openssh.com',
+] as const;
+
+const SUPPORTED_SSH_KEY_TYPE_SET = new Set<string>(SUPPORTED_SSH_KEY_TYPES);
+const BASE64_KEY_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export function validateSshPublicKey(rawKey: string): string {
+  if (/[\r\n\0]/.test(rawKey)) {
+    throw new Error('SSH public key must be a single line without control characters');
+  }
+  const trimmed = rawKey.trim();
+  if (!trimmed) {
+    throw new Error('SSH public key cannot be empty');
+  }
+  if (trimmed.length > 4096) {
+    throw new Error('SSH public key exceeds maximum length of 4096 characters');
+  }
+
+  const parts = trimmed.split(/\s+/);
+  const [keyType, keyData, ...commentParts] = parts;
+  if (!keyType || !SUPPORTED_SSH_KEY_TYPE_SET.has(keyType)) {
+    throw new Error(
+      `Unsupported SSH key type "${keyType || ''}". Supported types: ${SUPPORTED_SSH_KEY_TYPES.join(', ')}`
+    );
+  }
+  if (
+    !keyData ||
+    keyData.length < 32 ||
+    keyData.length % 4 !== 0 ||
+    !BASE64_KEY_RE.test(keyData)
+  ) {
+    throw new Error('Invalid SSH public key base64 payload');
+  }
+
+  return commentParts.length > 0
+    ? `${keyType} ${keyData} ${commentParts.join(' ')}`
+    : `${keyType} ${keyData}`;
+}
+
+export function normalizeSshPublicKeys(rawKeys: string[], maxKeys = 20): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const raw of rawKeys) {
+    const clean = validateSshPublicKey(raw);
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      normalized.push(clean);
+      if (normalized.length > maxKeys) {
+        throw new Error(`Maximum of ${maxKeys} SSH public keys allowed`);
+      }
+    }
+  }
+  return normalized;
+}
+
 const VALID_LDAP_IDENT_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/;
 
 export function assertValidLdapIdent(value: string, label: string): string {
@@ -221,5 +283,80 @@ export class LdapDirectoryClient {
     } finally {
       await userClient.unbind().catch(() => undefined);
     }
+  }
+
+  async getUserSshKeys(rawUsername: string): Promise<string[]> {
+    const username = assertValidLdapIdent(rawUsername, 'username');
+    return this.withServiceBind(async (client) => {
+      const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
+        scope: 'sub',
+        filter: `(uid=${escapeLdapFilterValue(username)})`,
+        attributes: ['sshPublicKey'],
+      });
+      const entry = searchEntries[0];
+      return asStringArray(entry?.sshPublicKey);
+    });
+  }
+
+  async setUserSshKeys(rawUsername: string, rawKeys: string[]): Promise<string[]> {
+    const username = assertValidLdapIdent(rawUsername, 'username');
+    const keys = normalizeSshPublicKeys(rawKeys);
+    const userDn = `uid=${username},${this.cfg.ldapUsersOu}`;
+
+    await this.withServiceBind(async (client) => {
+      const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
+        scope: 'sub',
+        filter: `(uid=${escapeLdapFilterValue(username)})`,
+        attributes: ['objectClass', 'sshPublicKey'],
+      });
+      const entry = searchEntries[0];
+      if (!entry) {
+        throw new Error('User entry not found in LDAP');
+      }
+
+      const objectClasses = asStringArray(entry.objectClass).map((c) => c.toLowerCase());
+      const existingKeys = asStringArray(entry.sshPublicKey);
+      const changes: Change[] = [];
+
+      if (!objectClasses.includes('ldappublickey')) {
+        changes.push(
+          new Change({
+            operation: 'add',
+            modification: new Attribute({
+              type: 'objectClass',
+              values: ['ldapPublicKey'],
+            }),
+          })
+        );
+      }
+
+      if (keys.length > 0) {
+        changes.push(
+          new Change({
+            operation: 'replace',
+            modification: new Attribute({
+              type: 'sshPublicKey',
+              values: keys,
+            }),
+          })
+        );
+      } else if (existingKeys.length > 0) {
+        changes.push(
+          new Change({
+            operation: 'delete',
+            modification: new Attribute({
+              type: 'sshPublicKey',
+              values: [],
+            }),
+          })
+        );
+      }
+
+      if (changes.length > 0) {
+        await client.modify(userDn, changes);
+      }
+    });
+
+    return keys;
   }
 }
