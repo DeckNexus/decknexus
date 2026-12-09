@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
-import { getSessionUser } from '@/lib/session';
+import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
+import {
+  buildSessionCookieOptions,
+  getSessionUser,
+  revokeAllUserSessions,
+  signSessionToken,
+} from '@/lib/session';
 
 const PasswordChangeSchema = z.object({
   currentPassword: z.string().min(1).max(256),
@@ -18,12 +24,22 @@ export async function POST(req: Request) {
     );
   }
 
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   if (user.authMode !== 'ldap') {
     return NextResponse.json({ error: 'Password changes require LDAP authentication mode.' }, { status: 400 });
+  }
+
+  const ip = extractClientIp(req);
+  const limitKey = `pw:${ip}:${user.username.toLowerCase()}`;
+  const limitCheck = credentialMutationLimiter.check(limitKey);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      { error: 'Too many credential update attempts. Please wait before trying again.' },
+      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } }
+    );
   }
 
   let body: unknown;
@@ -44,10 +60,24 @@ export async function POST(req: Request) {
   try {
     const ldap = new LdapDirectoryClient(cfg);
     await ldap.changeUserPassword(user.username, parsed.data.currentPassword, parsed.data.newPassword);
-    return NextResponse.json({ ok: true });
+    credentialMutationLimiter.reset(limitKey);
+    revokeAllUserSessions(user.username);
+    const freshToken = await signSessionToken(user, cfg);
+    const res = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+    const cookieOpts = buildSessionCookieOptions(cfg);
+    res.cookies.set(cookieOpts.name, freshToken, cookieOpts);
+    return res;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Password update failed';
-    const status = message.includes('verification failed') ? 401 : 400;
-    return NextResponse.json({ error: message }, { status });
+    credentialMutationLimiter.recordFailure(limitKey);
+    const rawMsg = err instanceof Error ? err.message : '';
+    const status = rawMsg.includes('verification failed') ? 401 : 400;
+    return NextResponse.json(
+      {
+        error: sanitizePublicError(err, 'Password update failed', {
+          allowSafeValidation: true,
+        }),
+      },
+      { status }
+    );
   }
 }

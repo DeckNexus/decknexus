@@ -23,7 +23,9 @@ describe('decknexus Axonwall plugin compiler', () => {
     expect(envFile?.content).toContain('DECKNEXUS_ALLOW_SIGNUP=false');
     expect(envFile?.content).toContain('DECKNEXUS_ALLOW_PASSWORD_RESET=false');
     expect(envFile?.content).toContain('DECKNEXUS_ALLOW_PASSWORD_CHANGE=false');
+    expect(envFile?.content).toContain('DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT=false');
+    expect(envFile?.content).toContain('DECKNEXUS_ADMIN_GROUPS=decknexus-admins,axonwall-admin,axonwall-admins,admins');
     expect(caddyFile?.content).toContain('portal.axonwall.com {');
-    expect(caddyFile?.content).toContain('tls /etc/axonwall/certs/decknexus-origin.crt /etc/axonwall/certs/decknexus-origin.key');
+    expect(caddyFile?.content).toContain('tls /etc/caddy/certs/decknexus-origin.crt /etc/caddy/certs/decknexus-origin.key');
   });
 });

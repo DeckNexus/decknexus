@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { evaluateUserNetworkAccess, loadGroupAccessRules } from '@/lib/policy';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 export async function GET() {
@@ -27,11 +28,15 @@ export async function GET() {
       }))
     );
 
+    const visibleNetworks = user.isAdmin
+      ? accessMatrix
+      : accessMatrix.filter((n) => n.granted);
+
     return NextResponse.json(
       {
         userGroups: user.groups,
         isAdmin: user.isAdmin,
-        networks: accessMatrix,
+        networks: visibleNetworks,
         rules: user.isAdmin
           ? rules
           : rules.filter((r) =>
@@ -42,7 +47,7 @@ export async function GET() {
     );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load Nexus access matrix' },
+      { error: sanitizePublicError(err, 'Failed to load Nexus access matrix') },
       { status: 502 }
     );
   }

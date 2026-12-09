@@ -11,6 +11,7 @@ interface MeResponse {
       allowSignup: boolean;
       allowPasswordReset: boolean;
       allowPasswordChange: boolean;
+      allowSshKeyManagement: boolean;
     };
   };
 }
@@ -37,6 +38,7 @@ export default function AccountPage() {
   const [sshLoading, setSshLoading] = useState(false);
   const [sshSaving, setSshSaving] = useState(false);
   const [newSshKey, setNewSshKey] = useState('');
+  const [sshPassword, setSshPassword] = useState('');
   const [sshStatus, setSshStatus] = useState('');
   const [sshError, setSshError] = useState('');
 
@@ -65,6 +67,10 @@ export default function AccountPage() {
   }, []);
 
   async function persistSshKeys(nextKeys: string[]): Promise<boolean> {
+    if (!sshPassword) {
+      setSshError('Enter your current LDAP password to authorize SSH key changes.');
+      return false;
+    }
     setSshSaving(true);
     setSshStatus('');
     setSshError('');
@@ -72,7 +78,7 @@ export default function AccountPage() {
       const res = await fetch('/api/auth/ssh-keys', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keys: nextKeys }),
+        body: JSON.stringify({ currentPassword: sshPassword, keys: nextKeys }),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -80,6 +86,7 @@ export default function AccountPage() {
         return false;
       }
       setSshKeys(Array.isArray(out.keys) ? out.keys : nextKeys);
+      setSshPassword('');
       setSshStatus('SSH keys updated in OpenLDAP.');
       return true;
     } catch {
@@ -227,6 +234,12 @@ export default function AccountPage() {
               </p>
             ) : (
               <div className="space-y-4">
+                {!data.config.features.allowSshKeyManagement && (
+                  <p className="text-xs font-mono text-slate-400 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
+                    Self-service SSH key updates are disabled by administrator policy. Existing
+                    directory keys are shown read-only below.
+                  </p>
+                )}
                 {sshError && (
                   <div className="p-3 rounded bg-rose-500/10 border border-rose-500/40 text-xs font-mono text-rose-200">
                     {sshError}
@@ -264,42 +277,55 @@ export default function AccountPage() {
                             </div>
                             <div className="text-slate-400 truncate">{parsed.preview}</div>
                           </div>
-                          <button
-                            type="button"
-                            disabled={sshSaving}
-                            onClick={() => onRemoveSshKey(idx)}
-                            aria-label={`Remove SSH key ${parsed.comment || idx + 1}`}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/30 transition-colors disabled:opacity-50 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {data.config.features.allowSshKeyManagement && (
+                            <button
+                              type="button"
+                              disabled={sshSaving}
+                              onClick={() => onRemoveSshKey(idx)}
+                              aria-label={`Remove SSH key ${parsed.comment || idx + 1}`}
+                              className="p-1.5 rounded-md text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/30 transition-colors disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </li>
                       );
                     })}
                   </ul>
                 )}
 
-                <form onSubmit={onAddSshKey} className="space-y-2.5 pt-1">
-                  <label className="block text-xs font-mono text-slate-300">
-                    Add SSH Public Key
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={newSshKey}
-                    onChange={(e) => setNewSshKey(e.target.value)}
-                    disabled={sshSaving}
-                    placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@host"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sshSaving || !newSshKey.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-mono text-xs font-bold cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {sshSaving ? 'Saving...' : 'Add SSH Key'}
-                  </button>
-                </form>
+                {data.config.features.allowSshKeyManagement && (
+                  <form onSubmit={onAddSshKey} className="space-y-2.5 pt-1">
+                    <label className="block text-xs font-mono text-slate-300">
+                      Add SSH Public Key
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={sshPassword}
+                      onChange={(e) => setSshPassword(e.target.value)}
+                      disabled={sshSaving}
+                      placeholder="Current LDAP password (required to authorize key changes)"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                    />
+                    <textarea
+                      rows={3}
+                      value={newSshKey}
+                      onChange={(e) => setNewSshKey(e.target.value)}
+                      disabled={sshSaving}
+                      placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@host"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={sshSaving || !newSshKey.trim() || !sshPassword}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-mono text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {sshSaving ? 'Saving...' : 'Add SSH Key'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </section>

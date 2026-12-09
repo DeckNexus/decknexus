@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { loadConfig } from '@/lib/config';
-import { HeadscaleClient } from '@/lib/headscale';
+import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
+import {
+  effectiveNodeOwner,
+  isNodeQuarantined,
+  loadQuarantineMap,
+  type QuarantineRecord,
+} from '@/lib/quarantine';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 export async function GET(req: Request) {
@@ -15,10 +22,31 @@ export async function GET(req: Request) {
 
   try {
     const hs = new HeadscaleClient(cfg);
-    const [nodes, preAuthKeys] = await Promise.all([
-      hs.listNodes(scopeAll ? undefined : user.username),
+    const [allNodes, preAuthKeys, qMap] = await Promise.all([
+      hs.listNodes(),
       hs.listPreAuthKeys(user.username).catch(() => []),
+      loadQuarantineMap(cfg).catch(() => ({} as Record<string, QuarantineRecord>)),
     ]);
+
+    const ownerKey = sanitizeHeadscaleUsername(user.username);
+    const normalizedNodes = allNodes.map((n) => {
+      const rec = qMap[n.id];
+      const owner = effectiveNodeOwner(n, rec);
+      const forcedTags =
+        isNodeQuarantined(n, rec) && !n.forcedTags.includes('tag:quarantined')
+          ? [...n.forcedTags, 'tag:quarantined']
+          : n.forcedTags;
+      return {
+        ...n,
+        user: owner || n.user,
+        forcedTags,
+      };
+    });
+
+    const nodes = scopeAll
+      ? normalizedNodes
+      : normalizedNodes.filter((n) => n.user.toLowerCase() === ownerKey);
+
     return NextResponse.json(
       {
         nodes,
@@ -30,7 +58,9 @@ export async function GET(req: Request) {
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to query Headscale';
-    return NextResponse.json({ error: message }, { status: 502 });
+    return NextResponse.json(
+      { error: sanitizePublicError(err, 'Failed to query Headscale') },
+      { status: 502 }
+    );
   }
 }

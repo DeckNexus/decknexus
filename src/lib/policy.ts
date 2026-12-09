@@ -1,9 +1,11 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { loadConfig, type DeckNexusConfig } from './config';
 import { HeadscaleClient } from './headscale';
 import type { LdapGroupRecord } from './ldap';
+import { loadQuarantineMap, userReleaseTag, type QuarantineRecord } from './quarantine';
 
 const CIDR_OR_TARGET_RE = /^(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?:\/[0-9]{1,2})?|tag:[a-z0-9-]+|autogroup:[a-z0-9-]+|\*)$/;
 const PORT_SPEC_RE = /^(?:\*|[0-9]{1,5}(?:-[0-9]{1,5})?)$/;
@@ -24,6 +26,14 @@ export const GroupAccessRulesFileSchema = z.object({
   rules: z.array(GroupAccessRuleSchema).default([]),
 });
 
+let groupRulesLock: Promise<unknown> = Promise.resolve();
+
+export function withGroupRulesLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = groupRulesLock.then(fn, fn);
+  groupRulesLock = next.catch(() => undefined);
+  return next;
+}
+
 export async function loadGroupAccessRules(cfg: DeckNexusConfig = loadConfig()): Promise<GroupAccessRule[]> {
   try {
     const raw = await fs.readFile(cfg.groupRulesPath, 'utf8');
@@ -43,7 +53,7 @@ export async function saveGroupAccessRules(
 ): Promise<void> {
   const validated = GroupAccessRulesFileSchema.parse({ version: 1, rules });
   await fs.mkdir(path.dirname(cfg.groupRulesPath), { recursive: true, mode: 0o750 });
-  const tmpPath = `${cfg.groupRulesPath}.tmp.${process.pid}`;
+  const tmpPath = `${cfg.groupRulesPath}.tmp.${process.pid}.${crypto.randomUUID()}`;
   await fs.writeFile(tmpPath, JSON.stringify(validated, null, 2) + '\n', { mode: 0o640 });
   await fs.rename(tmpPath, cfg.groupRulesPath);
 }
@@ -65,7 +75,8 @@ export interface CompiledHeadscalePolicy {
 export function compileHeadscaleAclPolicy(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
-  adminGroups: string[] = ['decknexus-admins', 'axonwall-admins']
+  adminGroups: string[] = ['decknexus-admins', 'axonwall-admin', 'axonwall-admins'],
+  quarantineRecords: QuarantineRecord[] = []
 ): CompiledHeadscalePolicy {
   const groups: Record<string, string[]> = {};
   for (const g of ldapGroups) {
@@ -83,13 +94,26 @@ export function compileHeadscaleAclPolicy(
   const adminGroupKeys = adminGroups
     .map((g) => `group:${g.toLowerCase()}`)
     .filter((k) => k in groups);
+  const tagAdminOwners = adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'];
 
   const tagOwners: Record<string, string[]> = {
-    'tag:axonwall-router': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
-    'tag:quarantined': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
-    'tag:watchtalk-server': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
-    'tag:eluvix-gateway': adminGroupKeys.length > 0 ? adminGroupKeys : ['autogroup:admin'],
+    'tag:axonwall-router': tagAdminOwners,
+    'tag:quarantined': tagAdminOwners,
+    'tag:watchtalk-server': tagAdminOwners,
+    'tag:eluvix-gateway': tagAdminOwners,
   };
+
+  const releasedOwners = new Set<string>();
+  for (const rec of quarantineRecords) {
+    if (!rec.originalOwner) continue;
+    const owner = rec.originalOwner.trim().toLowerCase();
+    if (!owner || owner === 'tagged-devices') continue;
+    const rTag = userReleaseTag(owner);
+    tagOwners[rTag] = tagAdminOwners;
+    if (rec.status === 'released') {
+      releasedOwners.add(owner);
+    }
+  }
 
   const acls: CompiledHeadscalePolicy['acls'] = [
     // Users can always reach their own devices
@@ -100,10 +124,30 @@ export function compileHeadscaleAclPolicy(
     },
   ];
 
-  if (adminGroupKeys.length > 0) {
+  const sortedReleasedOwners = Array.from(releasedOwners).sort();
+  for (const owner of sortedReleasedOwners) {
+    const rTag = userReleaseTag(owner);
     acls.push({
       action: 'accept',
-      src: adminGroupKeys,
+      src: [`${owner}@`, rTag],
+      dst: [`${rTag}:*`, `${owner}@:*`],
+    });
+  }
+
+  const releasedTagsForGroup = (groupKey: string): string[] => {
+    const members = new Set(groups[groupKey] || []);
+    return sortedReleasedOwners
+      .filter((owner) => members.has(`${owner}@`))
+      .map((owner) => userReleaseTag(owner));
+  };
+
+  if (adminGroupKeys.length > 0) {
+    const adminReleaseTags = Array.from(
+      new Set(adminGroupKeys.flatMap((gk) => releasedTagsForGroup(gk)))
+    ).sort();
+    acls.push({
+      action: 'accept',
+      src: [...adminGroupKeys, ...adminReleaseTags],
       dst: ['*:*'],
     });
   }
@@ -118,9 +162,10 @@ export function compileHeadscaleAclPolicy(
       }
     }
     if (dsts.length > 0) {
+      const releaseTags = releasedTagsForGroup(groupKey);
       acls.push({
         action: 'accept',
-        src: [groupKey],
+        src: [groupKey, ...releaseTags],
         dst: dsts,
       });
     }
@@ -134,7 +179,13 @@ export async function syncPolicyToHeadscale(
   rules: GroupAccessRule[],
   cfg: DeckNexusConfig = loadConfig()
 ): Promise<CompiledHeadscalePolicy> {
-  const compiled = compileHeadscaleAclPolicy(ldapGroups, rules, cfg.adminGroups);
+  const quarantineMap = await loadQuarantineMap(cfg).catch(() => ({} as Record<string, QuarantineRecord>));
+  const compiled = compileHeadscaleAclPolicy(
+    ldapGroups,
+    rules,
+    cfg.adminGroups,
+    Object.values(quarantineMap)
+  );
   const jsonText = JSON.stringify(compiled, null, 2) + '\n';
 
   // Push via Headscale API when API key is configured
@@ -146,7 +197,7 @@ export async function syncPolicyToHeadscale(
   // Also persist local policy file if path is writable
   if (cfg.headscalePolicyPath) {
     try {
-      await fs.mkdir(path.dirname(cfg.headscalePolicyPath), { recursive: true, mode: 0o755 });
+      await fs.mkdir(path.dirname(cfg.headscalePolicyPath), { recursive: true, mode: 0o750 });
       await fs.writeFile(cfg.headscalePolicyPath, jsonText, { mode: 0o640 });
     } catch {
       // Non-fatal if Headscale runs remotely or policy is managed purely via API

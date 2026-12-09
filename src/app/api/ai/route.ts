@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ELUVIX_TIERS, loadConfig } from '@/lib/config';
 import { EluvixAdminClient, eluvixUserIdFor } from '@/lib/eluvix';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { sanitizeWatchUserId, WatchTalkAdminClient } from '@/lib/watchtalk';
 
@@ -17,7 +18,16 @@ export async function GET() {
   const user = await getSessionUser(cfg);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const uid = sanitizeWatchUserId(user.username);
+  let uid: string;
+  try {
+    uid = sanitizeWatchUserId(user.username);
+  } catch {
+    return NextResponse.json(
+      { error: 'Current username cannot map to a WatchTalk tenant.' },
+      { status: 400 }
+    );
+  }
+
   let tier = cfg.defaultTier;
   let memoryOn = true;
   let keySetOnWatchTalk = false;
@@ -36,12 +46,31 @@ export async function GET() {
     }
   }
 
-  let keys: Awaited<ReturnType<EluvixAdminClient['listKeysForUser']>> = [];
+  let keys: Array<{
+    id: string;
+    label: string;
+    keyPrefix: string;
+    userId: string;
+    role: string;
+    scopes: string[];
+    maxDailySpendUsd?: number;
+    createdAt?: string;
+  }> = [];
   let gateway = null;
   if (cfg.eluvixAdminKey) {
     const eluvix = new EluvixAdminClient(cfg);
     try {
-      keys = await eluvix.listKeysForUser(user.username);
+      const rawKeys = await eluvix.listKeysForUser(user.username);
+      keys = rawKeys.map((k) => ({
+        id: k.id,
+        label: k.label,
+        keyPrefix: k.key ? `${k.key.slice(0, 10)}...` : '',
+        userId: k.userId,
+        role: k.role,
+        scopes: k.scopes,
+        maxDailySpendUsd: k.maxDailySpendUsd,
+        createdAt: k.createdAt,
+      }));
     } catch {
       keys = [];
     }
@@ -65,7 +94,7 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   let body: unknown;
@@ -88,14 +117,16 @@ export async function PUT(req: Request) {
     });
     return NextResponse.json({ tenant: updated }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to update AI settings';
-    return NextResponse.json({ error: message }, { status: 502 });
+    return NextResponse.json(
+      { error: sanitizePublicError(err, 'Failed to update AI settings') },
+      { status: 502 }
+    );
   }
 }
 
 export async function POST() {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   if (!cfg.eluvixAdminKey) {
@@ -121,7 +152,9 @@ export async function POST() {
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Key rotation failed';
-    return NextResponse.json({ error: message }, { status: 502 });
+    return NextResponse.json(
+      { error: sanitizePublicError(err, 'Key rotation failed') },
+      { status: 502 }
+    );
   }
 }

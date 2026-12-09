@@ -3,6 +3,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
+import {
+  extractClientIp,
+  loginAccountLimiter,
+  loginIpLimiter,
+} from '@/lib/security';
 import { buildSessionCookieOptions, signSessionToken, type SessionUser } from '@/lib/session';
 
 const LoginSchema = z.object({
@@ -31,6 +36,18 @@ export async function POST(req: Request) {
   }
 
   const { username, password } = parsed.data;
+  const ip = extractClientIp(req);
+  const accountKey = `${ip}:${username.toLowerCase()}`;
+  const ipCheck = loginIpLimiter.check(ip);
+  const accountCheck = loginAccountLimiter.check(accountKey);
+  if (!ipCheck.allowed || !accountCheck.allowed) {
+    const retryAfter = Math.max(ipCheck.retryAfterSeconds, accountCheck.retryAfterSeconds, 1);
+    return NextResponse.json(
+      { error: 'Too many login attempts. Please wait before trying again.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfter), 'Cache-Control': 'no-store' } }
+    );
+  }
+
   let user: SessionUser | null = null;
 
   if (cfg.authMode === 'standalone') {
@@ -69,9 +86,12 @@ export async function POST(req: Request) {
   }
 
   if (!user) {
+    loginIpLimiter.recordFailure(ip);
+    loginAccountLimiter.recordFailure(accountKey);
     return NextResponse.json({ error: 'Invalid username or password' }, { status: 401 });
   }
 
+  loginAccountLimiter.reset(accountKey);
   const token = await signSessionToken(user, cfg);
   const res = NextResponse.json({ user }, { headers: { 'Cache-Control': 'no-store' } });
   const cookieOpts = buildSessionCookieOptions(cfg);

@@ -1,0 +1,32 @@
+[Unit]
+Description=DeckNexus Headscale Portal (Next.js Standalone)
+After=network-online.target headscale.service slapd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=decknexus
+Group=decknexus
+UMask=0077
+WorkingDirectory=/opt/decknexus
+EnvironmentFile=/etc/axonwall/decknexus/decknexus.env
+ExecStart=/usr/bin/node /opt/decknexus/server.js
+Restart=always
+RestartSec=3
+
+# Hardened sandboxing
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/decknexus
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
+import { assertUserCanEnrollDevice } from '@/lib/quarantine';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 const PreAuthSchema = z.object({
@@ -13,7 +15,7 @@ const PreAuthSchema = z.object({
 
 export async function POST(req: Request) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -32,22 +34,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invalid pre-auth key options' }, { status: 400 });
   }
 
+  if (!user.isAdmin && parsed.data.reusable) {
+    return NextResponse.json(
+      { error: 'Only administrators can create reusable pre-auth keys.' },
+      { status: 403 }
+    );
+  }
+  const ttlMinutes = user.isAdmin ? parsed.data.ttlMinutes : Math.min(parsed.data.ttlMinutes, 60);
+
   try {
     const hs = new HeadscaleClient(cfg);
-    if (!user.isAdmin) {
-      const existing = await hs.listNodes(user.username);
-      if (existing.length >= cfg.maxDevicesPerUser) {
-        return NextResponse.json(
-          { error: `Device limit reached (${cfg.maxDevicesPerUser} max devices). Remove an old deck first.` },
-          { status: 409 }
-        );
-      }
+    const gate = await assertUserCanEnrollDevice(hs, cfg, user, {
+      includeUnusedPreAuthKeys: true,
+    });
+    if (!gate.ok) {
+      return NextResponse.json({ error: gate.error }, { status: gate.status });
     }
+
     const key = await hs.createPreAuthKey({
       user: user.username,
-      reusable: parsed.data.reusable,
+      reusable: user.isAdmin ? parsed.data.reusable : false,
       ephemeral: parsed.data.ephemeral,
-      ttlMinutes: parsed.data.ttlMinutes,
+      ttlMinutes,
     });
     const command = `tailscale up --login-server=${cfg.headscalePublicUrl} --authkey=${key.key}`;
     const qrDataUrl = await QRCode.toDataURL(command, {
@@ -60,7 +68,9 @@ export async function POST(req: Request) {
       { status: 201, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to create pre-auth key';
-    return NextResponse.json({ error: message }, { status: 502 });
+    return NextResponse.json(
+      { error: sanitizePublicError(err, 'Failed to create pre-auth key') },
+      { status: 502 }
+    );
   }
 }

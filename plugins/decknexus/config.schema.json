@@ -39,11 +39,11 @@
     },
     "tlsCertPath": {
       "type": "string",
-      "default": "/etc/axonwall/certs/decknexus-origin.crt"
+      "default": "/etc/caddy/certs/decknexus-origin.crt"
     },
     "tlsKeyPath": {
       "type": "string",
-      "default": "/etc/axonwall/certs/decknexus-origin.key"
+      "default": "/etc/caddy/certs/decknexus-origin.key"
     },
     "allowSignup": {
       "type": "boolean",
@@ -54,6 +54,10 @@
       "default": false
     },
     "allowPasswordChange": {
+      "type": "boolean",
+      "default": false
+    },
+    "allowSshKeyManagement": {
       "type": "boolean",
       "default": false
     },

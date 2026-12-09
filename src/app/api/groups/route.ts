@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { loadGroupAccessRules, syncPolicyToHeadscale } from '@/lib/policy';
-import { getSessionUser } from '@/lib/session';
+import { sanitizePublicError } from '@/lib/security';
+import { getSessionUser, invalidateLdapProfileCache } from '@/lib/session';
 
 const CreateGroupSchema = z.object({
   cn: z.string().trim().min(2).max(63),
@@ -16,26 +17,53 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
-    const rules = await loadGroupAccessRules(cfg).catch(() => []);
+    const allRules = await loadGroupAccessRules(cfg).catch(() => []);
     if (cfg.authMode !== 'ldap') {
-      return NextResponse.json({
-        groups: user.groups.map((cn) => ({ cn, dn: '', members: [user.username] })),
-        rules,
-        canCreateGroup: false,
-      });
+      const visibleGroups = user.groups.map((cn) => ({ cn, dn: '', members: [user.username] }));
+      const visibleRules = user.isAdmin
+        ? allRules
+        : allRules.filter((r) =>
+            user.groups.some((g) => g.toLowerCase() === r.groupCn.toLowerCase())
+          );
+      return NextResponse.json(
+        {
+          groups: visibleGroups,
+          rules: visibleRules,
+          canCreateGroup: false,
+          canManageGroups: user.isAdmin,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
+
     const ldap = new LdapDirectoryClient(cfg);
-    const groups = await ldap.listGroups();
+    const allGroups = await ldap.listGroups();
+    const caller = user.username.toLowerCase();
+
+    const groups = user.isAdmin
+      ? allGroups
+      : allGroups
+          .filter((g) => g.members.some((m) => m.toLowerCase() === caller))
+          .map((g) => ({
+            ...g,
+            members: [user.username],
+          }));
+
+    const visibleGroupNames = new Set(groups.map((g) => g.cn.toLowerCase()));
+    const rules = user.isAdmin
+      ? allRules
+      : allRules.filter((r) => visibleGroupNames.has(r.groupCn.toLowerCase()));
+
     const canCreateGroup =
       cfg.groupCreationPolicy === 'delegated' ||
       (cfg.groupCreationPolicy === 'admins' && user.isAdmin);
     return NextResponse.json(
-      { groups, rules, canCreateGroup },
+      { groups, rules, canCreateGroup, canManageGroups: user.isAdmin },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to list groups' },
+      { error: sanitizePublicError(err, 'Failed to list groups') },
       { status: 502 }
     );
   }
@@ -43,7 +71,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (cfg.authMode !== 'ldap') {
     return NextResponse.json({ error: 'Group management requires LDAP mode' }, { status: 400 });
@@ -69,12 +97,13 @@ export async function POST(req: Request) {
   try {
     const ldap = new LdapDirectoryClient(cfg);
     const group = await ldap.createGroup(parsed.data.cn, parsed.data.description);
+    invalidateLdapProfileCache();
     const [allGroups, rules] = await Promise.all([ldap.listGroups(), loadGroupAccessRules(cfg)]);
     await syncPolicyToHeadscale(allGroups, rules, cfg).catch(() => undefined);
     return NextResponse.json({ group }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to create group' },
+      { error: sanitizePublicError(err, 'Failed to create group', { allowSafeValidation: true }) },
       { status: 400 }
     );
   }

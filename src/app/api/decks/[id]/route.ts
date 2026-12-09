@@ -1,7 +1,19 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
-import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
+import { HeadscaleClient, sanitizeHeadscaleUsername, type HeadscaleNode } from '@/lib/headscale';
+import { LdapDirectoryClient } from '@/lib/ldap';
+import { loadGroupAccessRules, syncPolicyToHeadscale } from '@/lib/policy';
+import {
+  effectiveNodeOwner,
+  isNodeQuarantined,
+  loadQuarantineMap,
+  removeQuarantineRecord,
+  upsertQuarantineRecord,
+  userReleaseTag,
+  type QuarantineRecord,
+} from '@/lib/quarantine';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 const PatchSchema = z.object({
@@ -9,19 +21,27 @@ const PatchSchema = z.object({
   name: z.string().trim().min(1).max(63).optional(),
 });
 
-async function assertNodeAccess(hs: HeadscaleClient, nodeId: string, username: string, isAdmin: boolean) {
-  const nodes = await hs.listNodes(isAdmin ? undefined : username);
+async function findAccessibleNode(
+  hs: HeadscaleClient,
+  nodeId: string,
+  username: string,
+  isAdmin: boolean,
+  qMap: Record<string, QuarantineRecord>
+): Promise<{ node: HeadscaleNode; record?: QuarantineRecord; owner: string } | null> {
+  const nodes = await hs.listNodes();
   const found = nodes.find((n) => n.id === nodeId);
   if (!found) return null;
-  if (!isAdmin && found.user.toLowerCase() !== sanitizeHeadscaleUsername(username)) {
+  const record = qMap[nodeId];
+  const owner = effectiveNodeOwner(found, record);
+  if (!isAdmin && owner !== sanitizeHeadscaleUsername(username)) {
     return null;
   }
-  return found;
+  return { node: found, record, owner };
 }
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await context.params;
@@ -48,10 +68,20 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
   try {
     const hs = new HeadscaleClient(cfg);
-    const node = await assertNodeAccess(hs, id, user.username, user.isAdmin);
-    if (!node) {
+    const qMap = await loadQuarantineMap(cfg).catch(() => ({} as Record<string, QuarantineRecord>));
+    const access = await findAccessibleNode(hs, id, user.username, user.isAdmin, qMap);
+    if (!access) {
       return NextResponse.json({ error: 'Device not found or access denied' }, { status: 404 });
     }
+    const { node, record, owner } = access;
+
+    if (!user.isAdmin && isNodeQuarantined(node, record)) {
+      return NextResponse.json(
+        { error: 'Quarantined devices are locked until released by an administrator.' },
+        { status: 403 }
+      );
+    }
+
     if (parsed.data.action === 'rename') {
       if (!parsed.data.name) {
         return NextResponse.json({ error: 'New device name is required' }, { status: 400 });
@@ -61,22 +91,68 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       await hs.expireNode(id);
     } else {
       const existingTags = Array.from(new Set([...node.forcedTags, ...node.validTags]));
-      if (parsed.data.action === 'quarantine') {
-        await hs.setNodeTags(id, [...existingTags, 'tag:quarantined']);
+      const nonQuarantineTags = existingTags.filter(
+        (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-')
+      );
+
+      if (parsed.data.action === 'quarantine' || parsed.data.action === 'block') {
+        if (owner && owner !== 'tagged-devices') {
+          await upsertQuarantineRecord(
+            {
+              nodeId: id,
+              originalOwner: owner,
+              previousTags: nonQuarantineTags,
+              status: parsed.data.action === 'block' ? 'blocked' : 'quarantined',
+              updatedAt: new Date().toISOString(),
+            },
+            cfg
+          );
+        }
+        await hs.setNodeTags(id, [...nonQuarantineTags, 'tag:quarantined']);
+        if (parsed.data.action === 'block') {
+          await hs.expireNode(id);
+        }
       } else if (parsed.data.action === 'unquarantine') {
-        await hs.setNodeTags(
-          id,
-          existingTags.filter((t) => t !== 'tag:quarantined')
+        const previousTags = (record?.previousTags || nonQuarantineTags).filter(
+          (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-')
         );
-      } else if (parsed.data.action === 'block') {
-        await hs.setNodeTags(id, [...existingTags, 'tag:quarantined']);
-        await hs.expireNode(id);
+        if (previousTags.length > 0) {
+          await hs.setNodeTags(id, previousTags);
+          await removeQuarantineRecord(id, cfg);
+        } else {
+          if (!owner || owner === 'tagged-devices') {
+            return NextResponse.json(
+              {
+                error:
+                  'Original device owner unknown; re-authenticate the device using tailscale up --force-reauth.',
+              },
+              { status: 409 }
+            );
+          }
+          await upsertQuarantineRecord(
+            {
+              nodeId: id,
+              originalOwner: owner,
+              previousTags: [],
+              status: 'released',
+              updatedAt: new Date().toISOString(),
+            },
+            cfg
+          );
+          const rules = await loadGroupAccessRules(cfg).catch(() => []);
+          const groups =
+            cfg.authMode === 'ldap'
+              ? await new LdapDirectoryClient(cfg).listGroups()
+              : [];
+          await syncPolicyToHeadscale(groups, rules, cfg);
+          await hs.setNodeTags(id, [userReleaseTag(owner)]);
+        }
       }
     }
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Device update failed' },
+      { error: sanitizePublicError(err, 'Device update failed') },
       { status: 502 }
     );
   }
@@ -84,21 +160,29 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
 
 export async function DELETE(_req: Request, context: { params: Promise<{ id: string }> }) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await context.params;
   try {
     const hs = new HeadscaleClient(cfg);
-    const node = await assertNodeAccess(hs, id, user.username, user.isAdmin);
-    if (!node) {
+    const qMap = await loadQuarantineMap(cfg).catch(() => ({} as Record<string, QuarantineRecord>));
+    const access = await findAccessibleNode(hs, id, user.username, user.isAdmin, qMap);
+    if (!access) {
       return NextResponse.json({ error: 'Device not found or access denied' }, { status: 404 });
     }
+    if (!user.isAdmin && isNodeQuarantined(access.node, access.record)) {
+      return NextResponse.json(
+        { error: 'Quarantined devices cannot be deleted by non-administrators.' },
+        { status: 403 }
+      );
+    }
     await hs.deleteNode(id);
+    await removeQuarantineRecord(id, cfg).catch(() => undefined);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Device delete failed' },
+      { error: sanitizePublicError(err, 'Device delete failed') },
       { status: 502 }
     );
   }

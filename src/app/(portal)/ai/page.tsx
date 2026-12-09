@@ -9,7 +9,7 @@ interface AiState {
   memoryOn: boolean;
   tiers: string[];
   keySetOnWatchTalk: boolean;
-  keys: Array<{ id: string; label: string; key: string; maxDailySpendUsd?: number }>;
+  keys: Array<{ id: string; label: string; keyPrefix: string; maxDailySpendUsd?: number }>;
   gateway?: { reachable: boolean; modelCount: number; chosenModel?: string; localZeroCost?: boolean } | null;
 }
 

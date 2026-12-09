@@ -7,8 +7,10 @@ import {
   loadGroupAccessRules,
   saveGroupAccessRules,
   syncPolicyToHeadscale,
+  withGroupRulesLock,
 } from '@/lib/policy';
-import { getSessionUser } from '@/lib/session';
+import { sanitizePublicError } from '@/lib/security';
+import { getSessionUser, invalidateLdapProfileCache } from '@/lib/session';
 
 const PutAccessSchema = z.object({
   destinations: z.array(z.string().trim().min(1)).default([]),
@@ -18,7 +20,7 @@ const PutAccessSchema = z.object({
 
 export async function PUT(req: Request, context: { params: Promise<{ cn: string }> }) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!user.isAdmin) {
     return NextResponse.json({ error: 'Only administrators can modify firewall/network access rules' }, { status: 403 });
@@ -37,18 +39,21 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
   }
 
   try {
-    const existing = await loadGroupAccessRules(cfg);
-    const filtered = existing.filter((r) => r.groupCn.toLowerCase() !== cn.toLowerCase());
-    if (parsed.data.destinations.length > 0) {
-      const rule = GroupAccessRuleSchema.parse({
-        groupCn: cn,
-        destinations: parsed.data.destinations,
-        ports: parsed.data.ports.length > 0 ? parsed.data.ports : ['*'],
-        description: parsed.data.description,
-      });
-      filtered.push(rule);
-    }
-    await saveGroupAccessRules(filtered, cfg);
+    const filtered = await withGroupRulesLock(async () => {
+      const existing = await loadGroupAccessRules(cfg);
+      const next = existing.filter((r) => r.groupCn.toLowerCase() !== cn.toLowerCase());
+      if (parsed.data.destinations.length > 0) {
+        const rule = GroupAccessRuleSchema.parse({
+          groupCn: cn,
+          destinations: parsed.data.destinations,
+          ports: parsed.data.ports.length > 0 ? parsed.data.ports : ['*'],
+          description: parsed.data.description,
+        });
+        next.push(rule);
+      }
+      await saveGroupAccessRules(next, cfg);
+      return next;
+    });
 
     if (cfg.authMode === 'ldap') {
       const ldap = new LdapDirectoryClient(cfg);
@@ -58,7 +63,7 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
     return NextResponse.json({ ok: true, rules: filtered });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to update access rules' },
+      { error: sanitizePublicError(err, 'Failed to update access rules', { allowSafeValidation: true }) },
       { status: 400 }
     );
   }
@@ -66,7 +71,7 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
 
 export async function DELETE(_req: Request, context: { params: Promise<{ cn: string }> }) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!user.isAdmin) {
     return NextResponse.json({ error: 'Only administrators can delete groups' }, { status: 403 });
@@ -79,15 +84,19 @@ export async function DELETE(_req: Request, context: { params: Promise<{ cn: str
   try {
     const ldap = new LdapDirectoryClient(cfg);
     await ldap.deleteGroup(cn);
-    const existing = await loadGroupAccessRules(cfg);
-    const filtered = existing.filter((r) => r.groupCn.toLowerCase() !== cn.toLowerCase());
-    await saveGroupAccessRules(filtered, cfg);
+    invalidateLdapProfileCache();
+    const filtered = await withGroupRulesLock(async () => {
+      const existing = await loadGroupAccessRules(cfg);
+      const next = existing.filter((r) => r.groupCn.toLowerCase() !== cn.toLowerCase());
+      await saveGroupAccessRules(next, cfg);
+      return next;
+    });
     const groups = await ldap.listGroups();
     await syncPolicyToHeadscale(groups, filtered, cfg).catch(() => undefined);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to delete group' },
+      { error: sanitizePublicError(err, 'Failed to delete group', { allowSafeValidation: true }) },
       { status: 400 }
     );
   }

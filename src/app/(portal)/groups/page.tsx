@@ -9,6 +9,7 @@ export default function GroupsPage() {
   const [groups, setGroups] = useState<LdapGroupRecord[]>([]);
   const [rules, setRules] = useState<GroupAccessRule[]>([]);
   const [canCreate, setCanCreate] = useState(false);
+  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -27,6 +28,7 @@ export default function GroupsPage() {
       setGroups(data.groups || []);
       setRules(data.rules || []);
       setCanCreate(Boolean(data.canCreateGroup));
+      setCanManage(Boolean(data.canManageGroups));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load groups');
     } finally {
@@ -188,7 +190,7 @@ export default function GroupsPage() {
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-slate-900 border border-slate-700 text-slate-200"
                         >
                           {m}
-                          {canCreate && (
+                          {canManage && (
                             <button
                               type="button"
                               onClick={() => mutateMember(g.cn, m, 'DELETE')}
@@ -202,7 +204,7 @@ export default function GroupsPage() {
                       ))
                     )}
                   </div>
-                  {canCreate && (
+                  {canManage && (
                     <div className="flex gap-2 pt-1">
                       <input
                         type="text"
@@ -235,7 +237,7 @@ export default function GroupsPage() {
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      disabled={!canCreate}
+                      disabled={!canManage}
                       value={currentCidrInput}
                       onChange={(e) =>
                         setCidrInputs((prev) => ({ ...prev, [g.cn]: e.target.value }))
@@ -243,7 +245,7 @@ export default function GroupsPage() {
                       placeholder="10.11.5.0/24, 10.80.0.0/24"
                       className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 disabled:opacity-60 text-xs font-mono text-emerald-200"
                     />
-                    {canCreate && (
+                    {canManage && (
                       <button
                         type="button"
                         onClick={() => saveAccessCidrs(g.cn)}

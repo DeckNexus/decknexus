@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 
 function parseBoolEnv(val: string | undefined, defaultVal: boolean): boolean {
@@ -69,13 +70,34 @@ export interface DeckNexusConfig {
   allowSignup: boolean;
   allowPasswordReset: boolean;
   allowPasswordChange: boolean;
+  allowSshKeyManagement: boolean;
   allowDeviceRegistration: boolean;
+  allowInsecureLdap: boolean;
   groupCreationPolicy: GroupCreationPolicy;
   maxDevicesPerUser: number;
   groupRulesPath: string;
+  deviceStatePath: string;
   headscalePolicyPath: string;
   standaloneAdminUser: string;
   standaloneAdminPassword: string;
+}
+
+const LOOPBACK_LDAP_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+export function assertSecureLdapUrl(ldapUrl: string, allowInsecureLdap = false): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(ldapUrl);
+  } catch {
+    throw new Error('Invalid DECKNEXUS_LDAP_URL');
+  }
+  if (parsed.protocol === 'ldaps:') return;
+  if (parsed.protocol === 'ldap:') {
+    const host = parsed.hostname.toLowerCase();
+    if (LOOPBACK_LDAP_HOSTS.has(host) || allowInsecureLdap) return;
+    throw new Error('Refusing cleartext ldap:// connection to non-loopback host; use ldaps://');
+  }
+  throw new Error(`Unsupported LDAP protocol: ${parsed.protocol}`);
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): DeckNexusConfig {
@@ -100,7 +122,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     env.DECKNEXUS_SESSION_SECRET_FILE || env.VOXNEXUS_SESSION_SECRET_FILE
   );
 
-  const adminGroupsRaw = env.DECKNEXUS_ADMIN_GROUPS || env.VOXNEXUS_ADMIN_GROUPS || 'decknexus-admins,axonwall-admins,admins';
+  const adminGroupsRaw = env.DECKNEXUS_ADMIN_GROUPS || env.VOXNEXUS_ADMIN_GROUPS || 'decknexus-admins,axonwall-admin,axonwall-admins,admins';
   const adminGroups = adminGroupsRaw
     .split(',')
     .map((s) => s.trim().toLowerCase())
@@ -160,15 +182,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     adminGroups,
     sessionSecret,
     sessionTtlSeconds,
-    // Fail-closed defaults: all self-service account/password mutations OFF unless explicitly enabled.
+    // Fail-closed defaults: all self-service account/password/SSH key mutations OFF unless explicitly enabled.
     allowSignup: parseBoolEnv(env.DECKNEXUS_ALLOW_SIGNUP, false),
     allowPasswordReset: parseBoolEnv(env.DECKNEXUS_ALLOW_PASSWORD_RESET, false),
     allowPasswordChange: parseBoolEnv(env.DECKNEXUS_ALLOW_PASSWORD_CHANGE, false),
+    allowSshKeyManagement: parseBoolEnv(env.DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT, false),
     allowDeviceRegistration: parseBoolEnv(env.DECKNEXUS_ALLOW_DEVICE_REGISTRATION, true),
+    allowInsecureLdap: parseBoolEnv(env.DECKNEXUS_ALLOW_INSECURE_LDAP, false),
     groupCreationPolicy,
     maxDevicesPerUser,
     groupRulesPath: (env.DECKNEXUS_GROUP_RULES_PATH || '/var/lib/decknexus/group-rules.json').trim(),
-    headscalePolicyPath: (env.DECKNEXUS_HEADSCALE_POLICY_PATH || env.VOXNEXUS_HEADSCALE_POLICY_PATH || '/etc/headscale/acl.hujson').trim(),
+    deviceStatePath: (
+      env.DECKNEXUS_DEVICE_STATE_PATH ||
+      path.join(path.dirname((env.DECKNEXUS_GROUP_RULES_PATH || '/var/lib/decknexus/group-rules.json').trim()), 'device-quarantine.json')
+    ).trim(),
+    headscalePolicyPath: (env.DECKNEXUS_HEADSCALE_POLICY_PATH || env.VOXNEXUS_HEADSCALE_POLICY_PATH || '/var/lib/decknexus/acl.hujson').trim(),
     standaloneAdminUser: (env.DECKNEXUS_STANDALONE_ADMIN_USER || env.VOXNEXUS_STANDALONE_ADMIN_USER || 'admin').trim(),
     standaloneAdminPassword: readSecretFromEnvOrFile(
       env.DECKNEXUS_STANDALONE_ADMIN_PASSWORD || env.VOXNEXUS_STANDALONE_ADMIN_PASSWORD,
@@ -191,6 +219,7 @@ export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
       allowSignup: cfg.allowSignup,
       allowPasswordReset: cfg.allowPasswordReset,
       allowPasswordChange: cfg.allowPasswordChange,
+      allowSshKeyManagement: cfg.allowSshKeyManagement,
       allowDeviceRegistration: cfg.allowDeviceRegistration,
       groupCreationPolicy: cfg.groupCreationPolicy,
       maxDevicesPerUser: cfg.maxDevicesPerUser,

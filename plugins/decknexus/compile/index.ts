@@ -21,6 +21,7 @@ type DesiredState = Record<string, unknown> & {
     allowSignup?: boolean;
     allowPasswordReset?: boolean;
     allowPasswordChange?: boolean;
+    allowSshKeyManagement?: boolean;
     allowDeviceRegistration?: boolean;
     groupCreationPolicy?: 'admins' | 'delegated' | 'disabled';
     maxDevicesPerUser?: number;
@@ -112,8 +113,8 @@ export const decknexusHook: NftPluginHook = {
     const headscalePublicUrl = sanitizeUrl(cfg.headscalePublicUrl, `https://mesh.${domain.split('.').slice(1).join('.')}`);
     const headscaleApiUrl = sanitizeUrl(cfg.headscaleApiUrl, 'http://127.0.0.1:8080');
     const tlsMode = cfg.tlsMode === 'origin-cert' ? 'origin-cert' : 'acme';
-    const tlsCertPath = sanitizePath(cfg.tlsCertPath, '/etc/axonwall/certs/decknexus-origin.crt');
-    const tlsKeyPath = sanitizePath(cfg.tlsKeyPath, '/etc/axonwall/certs/decknexus-origin.key');
+    const tlsCertPath = sanitizePath(cfg.tlsCertPath, '/etc/caddy/certs/decknexus-origin.crt');
+    const tlsKeyPath = sanitizePath(cfg.tlsKeyPath, '/etc/caddy/certs/decknexus-origin.key');
 
     const envContent = [
       '# Managed by Axonwall DeckNexus plugin — do not edit by hand.',
@@ -126,15 +127,18 @@ export const decknexusHook: NftPluginHook = {
       'DECKNEXUS_AUTH_MODE=ldap',
       'DECKNEXUS_LDAP_URL=ldap://127.0.0.1:389',
       'DECKNEXUS_LDAP_BIND_PASSWORD_FILE=/etc/axonwall/decknexus/ldap-bind.secret',
+      'DECKNEXUS_ADMIN_GROUPS=decknexus-admins,axonwall-admin,axonwall-admins,admins',
       'DECKNEXUS_SESSION_SECRET_FILE=/etc/axonwall/decknexus/session.secret',
       `DECKNEXUS_ALLOW_SIGNUP=${cfg.allowSignup === true ? 'true' : 'false'}`,
       `DECKNEXUS_ALLOW_PASSWORD_RESET=${cfg.allowPasswordReset === true ? 'true' : 'false'}`,
       `DECKNEXUS_ALLOW_PASSWORD_CHANGE=${cfg.allowPasswordChange === true ? 'true' : 'false'}`,
+      `DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT=${cfg.allowSshKeyManagement === true ? 'true' : 'false'}`,
       `DECKNEXUS_ALLOW_DEVICE_REGISTRATION=${cfg.allowDeviceRegistration === false ? 'false' : 'true'}`,
       `DECKNEXUS_GROUP_CREATION_POLICY=${cfg.groupCreationPolicy || 'admins'}`,
       `DECKNEXUS_MAX_DEVICES_PER_USER=${cfg.maxDevicesPerUser ?? 10}`,
       'DECKNEXUS_GROUP_RULES_PATH=/var/lib/decknexus/group-rules.json',
-      'DECKNEXUS_HEADSCALE_POLICY_PATH=/etc/headscale/acl.hujson',
+      'DECKNEXUS_DEVICE_STATE_PATH=/var/lib/decknexus/device-quarantine.json',
+      'DECKNEXUS_HEADSCALE_POLICY_PATH=/var/lib/decknexus/acl.hujson',
       '',
     ].join('\n');
 

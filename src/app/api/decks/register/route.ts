@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
+import { assertUserCanEnrollDevice } from '@/lib/quarantine';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 const RegisterSchema = z.object({
@@ -10,7 +12,7 @@ const RegisterSchema = z.object({
 
 export async function POST(req: Request) {
   const cfg = loadConfig();
-  const user = await getSessionUser(cfg);
+  const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -31,20 +33,24 @@ export async function POST(req: Request) {
 
   try {
     const hs = new HeadscaleClient(cfg);
-    if (!user.isAdmin) {
-      const existing = await hs.listNodes(user.username);
-      if (existing.length >= cfg.maxDevicesPerUser) {
-        return NextResponse.json(
-          { error: `Device limit reached (${cfg.maxDevicesPerUser} max devices).` },
-          { status: 409 }
-        );
-      }
+    const gate = await assertUserCanEnrollDevice(hs, cfg, user, {
+      includeUnusedPreAuthKeys: false,
+    });
+    if (!gate.ok) {
+      return NextResponse.json({ error: gate.error }, { status: gate.status });
     }
     const node = await hs.registerNode(user.username, parsed.data.key);
     return NextResponse.json({ node }, { status: 201 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Device registration failed';
-    const status = message.includes('Invalid node') ? 400 : 502;
-    return NextResponse.json({ error: message }, { status });
+    const rawMsg = err instanceof Error ? err.message : '';
+    const isValidation = rawMsg.includes('Invalid node') || rawMsg.includes('Registration key');
+    return NextResponse.json(
+      {
+        error: sanitizePublicError(err, 'Device registration failed', {
+          allowSafeValidation: isValidation,
+        }),
+      },
+      { status: isValidation ? 400 : 502 }
+    );
   }
 }

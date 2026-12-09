@@ -1,5 +1,5 @@
 import { Client, Change, Attribute } from 'ldapts';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { assertSecureLdapUrl, loadConfig, type DeckNexusConfig } from './config';
 
 export interface LdapUserRecord {
   username: string;
@@ -31,7 +31,7 @@ const SUPPORTED_SSH_KEY_TYPE_SET = new Set<string>(SUPPORTED_SSH_KEY_TYPES);
 const BASE64_KEY_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export function validateSshPublicKey(rawKey: string): string {
-  if (/[\r\n\0]/.test(rawKey)) {
+  if (!/^[\x20-\x7e]*$/.test(rawKey)) {
     throw new Error('SSH public key must be a single line without control characters');
   }
   const trimmed = rawKey.trim();
@@ -108,6 +108,7 @@ export class LdapDirectoryClient {
   }
 
   private createClient(): Client {
+    assertSecureLdapUrl(this.cfg.ldapUrl, this.cfg.allowInsecureLdap);
     return new Client({
       url: this.cfg.ldapUrl,
       timeout: 8000,
@@ -142,7 +143,7 @@ export class LdapDirectoryClient {
       await userClient.unbind().catch(() => undefined);
     }
 
-    // Fetch user attributes & posixGroup memberships
+    // Fetch canonical user attributes & posixGroup memberships
     return this.withServiceBind(async (client) => {
       const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
         scope: 'sub',
@@ -150,15 +151,52 @@ export class LdapDirectoryClient {
         attributes: ['uid', 'cn', 'displayName', 'mail'],
       });
       const entry = searchEntries[0];
+      if (!entry) return null;
+      const canonicalUsername = assertValidLdapIdent(
+        asStringArray(entry.uid)[0] || username,
+        'username'
+      );
+      const canonicalDn = entry.dn ? String(entry.dn) : userDn;
       const displayName =
-        asStringArray(entry?.displayName)[0] ||
-        asStringArray(entry?.cn)[0] ||
-        username;
-      const email = asStringArray(entry?.mail)[0];
-      const groups = await this.getUserGroupsWithClient(client, username);
+        asStringArray(entry.displayName)[0] ||
+        asStringArray(entry.cn)[0] ||
+        canonicalUsername;
+      const email = asStringArray(entry.mail)[0];
+      const groups = await this.getUserGroupsWithClient(client, canonicalUsername);
       return {
-        username,
-        dn: userDn,
+        username: canonicalUsername,
+        dn: canonicalDn,
+        displayName,
+        email,
+        groups,
+      };
+    });
+  }
+
+  async getUserProfile(rawUsername: string): Promise<LdapUserRecord | null> {
+    const username = assertValidLdapIdent(rawUsername, 'username');
+    return this.withServiceBind(async (client) => {
+      const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
+        scope: 'sub',
+        filter: `(uid=${escapeLdapFilterValue(username)})`,
+        attributes: ['uid', 'cn', 'displayName', 'mail'],
+      });
+      const entry = searchEntries[0];
+      if (!entry) return null;
+      const canonicalUsername = assertValidLdapIdent(
+        asStringArray(entry.uid)[0] || username,
+        'username'
+      );
+      const canonicalDn = entry.dn ? String(entry.dn) : `uid=${canonicalUsername},${this.cfg.ldapUsersOu}`;
+      const displayName =
+        asStringArray(entry.displayName)[0] ||
+        asStringArray(entry.cn)[0] ||
+        canonicalUsername;
+      const email = asStringArray(entry.mail)[0];
+      const groups = await this.getUserGroupsWithClient(client, canonicalUsername);
+      return {
+        username: canonicalUsername,
+        dn: canonicalDn,
         displayName,
         email,
         groups,
@@ -200,12 +238,22 @@ export class LdapDirectoryClient {
 
   async createGroup(rawCn: string, description?: string): Promise<LdapGroupRecord> {
     const cn = assertValidLdapIdent(rawCn, 'group name').toLowerCase();
+    if (
+      /^(?:root|wheel|sudo|shadow|adm|disk|docker|libvirt|kvm|axonwall.*|decknexus.*|headscale.*|watchtalk.*|eluvix.*|systemd-.*|.*-admins?)$/i.test(
+        cn
+      )
+    ) {
+      throw new Error(`Group name "${cn}" is reserved`);
+    }
     const existing = await this.listGroups();
     if (existing.some((g) => g.cn.toLowerCase() === cn)) {
       throw new Error(`Group "${cn}" already exists`);
     }
     const maxGid = existing.reduce((max, g) => Math.max(max, g.gidNumber || 10000), 10000);
     const nextGid = maxGid + 1;
+    if (nextGid >= 60000) {
+      throw new Error('Maximum POSIX GID limit reached');
+    }
     const dn = `cn=${cn},${this.cfg.ldapGroupsOu}`;
 
     await this.withServiceBind(async (client) => {
@@ -298,10 +346,21 @@ export class LdapDirectoryClient {
     });
   }
 
-  async setUserSshKeys(rawUsername: string, rawKeys: string[]): Promise<string[]> {
+  async setUserSshKeys(
+    rawUsername: string,
+    rawKeys: string[],
+    currentPassword: string
+  ): Promise<string[]> {
     const username = assertValidLdapIdent(rawUsername, 'username');
+    if (!currentPassword) {
+      throw new Error('Current password verification failed');
+    }
+    const verified = await this.authenticate(username, currentPassword);
+    if (!verified) {
+      throw new Error('Current password verification failed');
+    }
     const keys = normalizeSshPublicKeys(rawKeys);
-    const userDn = `uid=${username},${this.cfg.ldapUsersOu}`;
+    const userDn = verified.dn;
 
     await this.withServiceBind(async (client) => {
       const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
