@@ -149,7 +149,7 @@ export function revokeAllUserSessions(username: string, cfg: DeckNexusConfig = l
 export async function signSessionToken(
   user: SessionUser,
   cfg: DeckNexusConfig = loadConfig(),
-  opts: { authTime?: number } = {}
+  opts: { authTime?: number; lastActivity?: number } = {}
 ): Promise<string> {
   await ensureRevocationsLoaded(cfg);
   const [primary] = secretKeys(cfg);
@@ -168,7 +168,7 @@ export async function signSessionToken(
     authMode: user.authMode,
     iatMs,
     auth_time: Math.floor(authTime / 1000),
-    act: now,
+    act: opts.lastActivity ?? now,
   })
     .setProtectedHeader({ alg: 'HS256', kid: primary.kid })
     .setIssuer(ISSUER)

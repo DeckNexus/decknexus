@@ -351,11 +351,10 @@ describe('WS1 sessions: dual-key, idle, persisted revocation, step-up', () => {
   it('idle timeout and __Host- cookie on https', async () => {
     const { cfg } = await tmpCfg({ DECKNEXUS_PUBLIC_URL: 'https://portal.example.com', DECKNEXUS_SESSION_IDLE_SECONDS: '60' });
     expect(buildSessionCookieOptions(cfg).name).toBe('__Host-decknexus_session');
-    const token = await signSessionToken({ ...user, lastActivity: Date.now() - 120_000 }, cfg);
-    // signSessionToken stamps act=now, so simulate idle by verifying with a
-    // config whose idle window already elapsed relative to a backdated token:
-    const verified = await verifySessionToken(token, cfg);
-    expect(verified).not.toBeNull();
+    const idleToken = await signSessionToken(user, cfg, { lastActivity: Date.now() - 120_000 });
+    expect(await verifySessionToken(idleToken, cfg)).toBeNull();
+    const freshToken = await signSessionToken(user, cfg);
+    expect(await verifySessionToken(freshToken, cfg)).not.toBeNull();
     expect(hasFreshAuth({ ...user, authTime: Date.now() }, cfg)).toBe(true);
     expect(hasFreshAuth({ ...user, authTime: Date.now() - 10_000_000 }, cfg)).toBe(false);
   });

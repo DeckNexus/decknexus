@@ -12,8 +12,11 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(req: Request) {
   const cfg = loadConfig();
+  const peer = req.headers.get('x-decknexus-peer-ip')?.trim();
   const ip = extractClientIp(req, cfg.trustedProxies);
-  const isLoopback = ip === '127.0.0.1' || ip === '::1';
+  // Only an explicit loopback peer counts; a missing peer header (direct
+  // request) must not be treated as loopback.
+  const isLoopback = peer === '127.0.0.1' || peer === '::1' || (cfg.trustedProxies.length > 0 && (ip === '127.0.0.1' || ip === '::1'));
   if (!isLoopback) {
     const user = await getSessionUser(cfg).catch(() => null);
     if (!user?.isAdmin) {
