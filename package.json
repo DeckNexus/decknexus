@@ -1,35 +1,47 @@
 {
   "name": "decknexus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DeckNexus — Cyberpunk self-service portal for Headscale with deep Axonwall OpenLDAP & group-based firewall access integration.",
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
     "start": "next start -p 3100",
+    "lint": "biome check scripts plugins site next.config.ts vitest.config.ts postcss.config.mjs",
+    "format": "biome format --write scripts plugins site next.config.ts vitest.config.ts postcss.config.mjs",
+    "format:check": "biome format scripts plugins site next.config.ts vitest.config.ts postcss.config.mjs",
     "typecheck": "tsc --noEmit",
+    "typecheck:tools": "tsc -p tsconfig.tools.json",
     "test": "vitest run",
     "test:plugin": "node --test scripts/validate-catalog.test.mjs && node scripts/validate-catalog.mjs --check",
-    "validate:catalog": "node scripts/validate-catalog.mjs"
+    "validate:catalog": "node scripts/validate-catalog.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm typecheck:tools && pnpm test && pnpm test:plugin && pnpm build && pnpm smoke"
   },
   "dependencies": {
     "jose": "^6.0.10",
-    "ldapts": "^7.4.0",
-    "lucide-react": "^0.475.0",
-    "next": "^15.5.0",
+    "ldapts": "^9.3.6",
+    "lucide-react": "^1.90.0",
+    "next": "^16.5.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@tailwindcss/postcss": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "tailwindcss": "^4.0.9",
-    "typescript": "^5.7.3",
-    "vitest": "^3.0.7"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10 <11"
   }
 }

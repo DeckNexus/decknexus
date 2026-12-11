@@ -1,0 +1,48 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`decknexus compiler input validation & warnings > snapshot: default enabled compile output 1`] = `
+{
+  "files": [
+    {
+      "content": "# Managed by Axonwall DeckNexus plugin — do not edit by hand.
+PORT=3100
+HOSTNAME=127.0.0.1
+DECKNEXUS_PUBLIC_URL=https://portal.example.com
+DECKNEXUS_HEADSCALE_PUBLIC_URL=https://mesh.example.com
+DECKNEXUS_HEADSCALE_API_URL=http://127.0.0.1:8080
+DECKNEXUS_HEADSCALE_API_KEY_FILE=/etc/axonwall/decknexus/headscale-api.key
+DECKNEXUS_AUTH_MODE=ldap
+DECKNEXUS_LDAP_URL=ldap://127.0.0.1:389
+DECKNEXUS_LDAP_BIND_PASSWORD_FILE=/etc/axonwall/decknexus/ldap-bind.secret
+DECKNEXUS_ADMIN_GROUPS=decknexus-admins,axonwall-admin,axonwall-admins,admins
+DECKNEXUS_SESSION_SECRET_FILE=/etc/axonwall/decknexus/session.secret
+DECKNEXUS_ALLOW_SIGNUP=false
+DECKNEXUS_ALLOW_PASSWORD_RESET=false
+DECKNEXUS_ALLOW_PASSWORD_CHANGE=false
+DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT=false
+DECKNEXUS_ALLOW_DEVICE_REGISTRATION=true
+DECKNEXUS_GROUP_CREATION_POLICY=admins
+DECKNEXUS_MAX_DEVICES_PER_USER=10
+DECKNEXUS_GROUP_RULES_PATH=/var/lib/decknexus/group-rules.json
+DECKNEXUS_DEVICE_STATE_PATH=/var/lib/decknexus/device-quarantine.json
+DECKNEXUS_HEADSCALE_POLICY_PATH=/var/lib/decknexus/acl.hujson
+",
+      "fileMode": 384,
+      "path": "/etc/axonwall/decknexus/decknexus.env",
+    },
+    {
+      "content": "# Managed by Axonwall DeckNexus plugin
+portal.example.com {
+	reverse_proxy 127.0.0.1:3100
+}
+",
+      "fileMode": 420,
+      "path": "/etc/axonwall/caddy.d/decknexus.caddy",
+    },
+  ],
+  "reloadServices": [
+    "decknexus.service",
+    "caddy.service",
+  ],
+}
+`;
