@@ -1,4 +1,4 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { TtlCache, upstreamJson } from './http';
 import { sanitizeWatchUserId } from './ident';
 
@@ -34,7 +34,6 @@ export interface WatchTalkPairingCreated {
   expires_at: string;
   ttl_seconds: number;
 }
-
 
 const tenantsCache = new TtlCache<WatchTalkTenant[]>(5_000);
 
@@ -122,7 +121,7 @@ export class WatchTalkAdminClient {
       clear_eluvix_api_key?: boolean;
       eluvix_tier?: string;
       eluvix_memory_on?: boolean;
-    }
+    },
   ): Promise<WatchTalkTenant> {
     const uid = sanitizeWatchUserId(username);
     return this.request<WatchTalkTenant>(`/api/admin/users/${encodeURIComponent(uid)}`, {

@@ -51,7 +51,9 @@ function formatLabels(labels: Labels): string {
   return `{${keys.map((k) => `${k}="${escapeLabel(labels[k])}"`).join(',')}}`;
 }
 
-export function renderPrometheusMetrics(extraGauges: Array<{ name: string; value: number; labels?: Labels }> = []): string {
+export function renderPrometheusMetrics(
+  extraGauges: Array<{ name: string; value: number; labels?: Labels }> = [],
+): string {
   const lines: string[] = [];
   const seenTypes = new Set<string>();
   for (const s of counters.values()) {

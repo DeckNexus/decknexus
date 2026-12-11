@@ -1,19 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { Check, RefreshCw, Route as RouteIcon, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  apiFetch,
   Badge,
+  btnGhost,
+  btnSmall,
   CopyButton,
   EmptyState,
   ErrorBanner,
   PageHeader,
-  SkeletonRows,
-  apiFetch,
-  btnGhost,
-  btnSmall,
   panelCls,
+  SkeletonRows,
   useConfirm,
   useToast,
 } from '@/components/ui';
@@ -180,20 +180,32 @@ export default function RoutesPage() {
                   <caption className="sr-only">Subnet routes and exit nodes awaiting approval</caption>
                   <thead>
                     <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
-                      <th scope="col" className="py-2 pr-4">Node</th>
-                      <th scope="col" className="py-2 pr-4">Owner</th>
-                      <th scope="col" className="py-2 pr-4">Prefix</th>
-                      <th scope="col" className="py-2 pr-4">Type</th>
-                      {data.isAdmin && <th scope="col" className="py-2 text-right">Decision</th>}
+                      <th scope="col" className="py-2 pr-4">
+                        Node
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Owner
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Prefix
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Type
+                      </th>
+                      {data.isAdmin && (
+                        <th scope="col" className="py-2 text-right">
+                          Decision
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.pending.map((entry, i) => {
+                    {data.pending.map((entry) => {
                       const approveKey = `${entry.nodeId}:${entry.prefix}:approve`;
                       const rejectKey = `${entry.nodeId}:${entry.prefix}:reject`;
                       const rowBusy = busy === approveKey || busy === rejectKey;
                       return (
-                        <tr key={`${entry.nodeId}-${entry.prefix}-${i}`} className="border-b border-slate-800/60">
+                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-slate-800/60">
                           <td className="py-3 pr-4 font-mono text-slate-100">{entry.nodeName}</td>
                           <td className="py-3 pr-4 text-slate-300">{entry.owner || '—'}</td>
                           <td className="py-3 pr-4 font-mono text-slate-200">{entry.prefix || '—'}</td>
@@ -204,28 +216,30 @@ export default function RoutesPage() {
                               <Badge tone="info">subnet route</Badge>
                             )}
                           </td>
-                          {data.isAdmin && (<td className="py-3">
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                disabled={rowBusy || !entry.nodeId}
-                                onClick={() => void decide(entry, 'approve')}
-                                className={`${btnSmall} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}
-                              >
-                                <Check className="h-3.5 w-3.5" aria-hidden />
-                                {busy === approveKey ? 'Approving…' : 'Approve'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={rowBusy || !entry.nodeId}
-                                onClick={() => void decide(entry, 'reject')}
-                                className={`${btnSmall} border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}
-                              >
-                                <X className="h-3.5 w-3.5" aria-hidden />
-                                {busy === rejectKey ? 'Rejecting…' : 'Reject'}
-                              </button>
-                            </div>
-                          </td>)}
+                          {data.isAdmin && (
+                            <td className="py-3">
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={rowBusy || !entry.nodeId}
+                                  onClick={() => void decide(entry, 'approve')}
+                                  className={`${btnSmall} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden />
+                                  {busy === approveKey ? 'Approving…' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={rowBusy || !entry.nodeId}
+                                  onClick={() => void decide(entry, 'reject')}
+                                  className={`${btnSmall} border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden />
+                                  {busy === rejectKey ? 'Rejecting…' : 'Reject'}
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -246,11 +260,11 @@ export default function RoutesPage() {
               </p>
             ) : (
               <ul className="mt-4 space-y-3">
-                {data.exitNodes.map((node, i) => {
+                {data.exitNodes.map((node) => {
                   const snippet = `tailscale set --exit-node=${node.nodeName}`;
                   return (
                     <li
-                      key={`${node.nodeId || node.nodeName}-${i}`}
+                      key={node.nodeId || node.nodeName}
                       className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3"
                     >
                       <div className="min-w-0 flex-1">
@@ -291,15 +305,23 @@ export default function RoutesPage() {
                     <caption className="sr-only">Approved subnet routes and exit nodes</caption>
                     <thead>
                       <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
-                        <th scope="col" className="py-2 pr-4">Node</th>
-                        <th scope="col" className="py-2 pr-4">Owner</th>
-                        <th scope="col" className="py-2 pr-4">Prefix</th>
-                        <th scope="col" className="py-2">Type</th>
+                        <th scope="col" className="py-2 pr-4">
+                          Node
+                        </th>
+                        <th scope="col" className="py-2 pr-4">
+                          Owner
+                        </th>
+                        <th scope="col" className="py-2 pr-4">
+                          Prefix
+                        </th>
+                        <th scope="col" className="py-2">
+                          Type
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.approved.map((entry, i) => (
-                        <tr key={`${entry.nodeId}-${entry.prefix}-${i}`} className="border-b border-slate-800/60">
+                      {data.approved.map((entry) => (
+                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-slate-800/60">
                           <td className="py-3 pr-4 font-mono text-slate-100">{entry.nodeName}</td>
                           <td className="py-3 pr-4 text-slate-300">{entry.owner || '—'}</td>
                           <td className="py-3 pr-4 font-mono text-slate-200">{entry.prefix || '—'}</td>

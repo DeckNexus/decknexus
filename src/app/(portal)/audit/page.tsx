@@ -1,21 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, ScrollText, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
+  apiFetch,
   Badge,
+  btnGhost,
   EmptyState,
   ErrorBanner,
   Field,
-  PageHeader,
-  SkeletonRows,
-  apiFetch,
-  btnGhost,
   formatDate,
   inputCls,
+  PageHeader,
   panelCls,
   relativeTime,
+  SkeletonRows,
 } from '@/components/ui';
 
 interface AuditEvent {
@@ -95,9 +95,7 @@ export default function AuditPage() {
     if (!events) return [];
     const q = query.trim().toLowerCase();
     if (!q) return events;
-    return events.filter((e) =>
-      [e.actor, e.action, e.target].some((f) => f.toLowerCase().includes(q)),
-    );
+    return events.filter((e) => [e.actor, e.action, e.target].some((f) => f.toLowerCase().includes(q)));
   }, [events, query]);
 
   return (
@@ -111,8 +109,7 @@ export default function AuditPage() {
           </button>
         }
       >
-        Who did what in the portal — sign-ins, approvals, account changes, and policy edits, newest
-        first.
+        Who did what in the portal — sign-ins, approvals, account changes, and policy edits, newest first.
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
@@ -172,17 +169,32 @@ export default function AuditPage() {
                 <caption className="sr-only">Portal audit events, newest first</caption>
                 <thead>
                   <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
-                    <th scope="col" className="py-2 pr-4">Time</th>
-                    <th scope="col" className="py-2 pr-4">Actor</th>
-                    <th scope="col" className="py-2 pr-4">Action</th>
-                    <th scope="col" className="py-2 pr-4">Target</th>
-                    <th scope="col" className="py-2 pr-4">IP</th>
-                    <th scope="col" className="py-2">Outcome</th>
+                    <th scope="col" className="py-2 pr-4">
+                      Time
+                    </th>
+                    <th scope="col" className="py-2 pr-4">
+                      Actor
+                    </th>
+                    <th scope="col" className="py-2 pr-4">
+                      Action
+                    </th>
+                    <th scope="col" className="py-2 pr-4">
+                      Target
+                    </th>
+                    <th scope="col" className="py-2 pr-4">
+                      IP
+                    </th>
+                    <th scope="col" className="py-2">
+                      Outcome
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((event, i) => (
-                    <tr key={`${event.ts}-${event.actor}-${event.action}-${i}`} className="border-b border-slate-800/60 align-top">
+                  {filtered.map((event) => (
+                    <tr
+                      key={`${event.ts}-${event.actor}-${event.action}-${event.target || ''}-${event.outcome}`}
+                      className="border-b border-slate-800/60 align-top"
+                    >
                       <td className="whitespace-nowrap py-3 pr-4 text-slate-300">
                         <span className="block">{formatDate(event.ts)}</span>
                         <span className="block text-xs text-slate-300">{relativeTime(event.ts)}</span>

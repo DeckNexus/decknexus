@@ -2,21 +2,12 @@
 
 /** Dashboard home (§7.2): replaces the / → /decks redirect. */
 
+import { Activity, Cpu, Globe2, Route, Sparkles, Watch } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { Activity, Cpu, Globe2, Route, Sparkles, Watch } from 'lucide-react';
-import type { HeadscaleNode } from '@/lib/headscale';
 import { OnboardingWizard } from '@/components/OnboardingWizard';
-import {
-  Badge,
-  ErrorBanner,
-  PageHeader,
-  SkeletonRows,
-  btnGhost,
-  expiryInfo,
-  panelCls,
-  useApi,
-} from '@/components/ui';
+import { Badge, btnGhost, ErrorBanner, expiryInfo, PageHeader, panelCls, SkeletonRows, useApi } from '@/components/ui';
+import type { HeadscaleNode } from '@/lib/headscale';
 
 interface DecksData {
   nodes: HeadscaleNode[];
@@ -42,12 +33,17 @@ function StatCard({
   return (
     <Link
       href={href}
-      className={panelCls + ' block hover:border-cyan-400/50 transition-colors focus-visible:outline-2 focus-visible:outline-cyan-300'}
+      className={
+        panelCls +
+        ' block hover:border-cyan-400/50 transition-colors focus-visible:outline-2 focus-visible:outline-cyan-300'
+      }
     >
       <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300">
         <Icon className="h-4 w-4 text-cyan-400" aria-hidden /> {title}
       </div>
-      <div className={`mt-2 font-mono text-3xl font-bold ${tone === 'bad' ? 'text-rose-300' : tone === 'warn' ? 'text-amber-300' : 'text-slate-100'}`}>
+      <div
+        className={`mt-2 font-mono text-3xl font-bold ${tone === 'bad' ? 'text-rose-300' : tone === 'warn' ? 'text-amber-300' : 'text-slate-100'}`}
+      >
         {value}
       </div>
       <div className="mt-1 text-xs font-mono text-slate-400">{detail}</div>
@@ -75,7 +71,12 @@ export default function DashboardPage() {
       <PageHeader
         title="DASHBOARD"
         actions={
-          <button type="button" className={btnGhost} onClick={() => setShowWizard((p) => !p)} aria-expanded={showWizard}>
+          <button
+            type="button"
+            className={btnGhost}
+            onClick={() => setShowWizard((p) => !p)}
+            aria-expanded={showWizard}
+          >
             {showWizard ? 'Hide setup wizard' : 'Connect a device'}
           </button>
         }
@@ -102,8 +103,21 @@ export default function DashboardPage() {
               icon={Activity}
               title="Keys expiring soon"
               value={String(expiring.length)}
-              detail={expiring.length ? expiring.map((n) => n.givenName || n.name).slice(0, 3).join(', ') : 'all keys healthy'}
-              tone={expiring.some((n) => expiryInfo(n.expiry).level === 'bad') ? 'bad' : expiring.length ? 'warn' : undefined}
+              detail={
+                expiring.length
+                  ? expiring
+                      .map((n) => n.givenName || n.name)
+                      .slice(0, 3)
+                      .join(', ')
+                  : 'all keys healthy'
+              }
+              tone={
+                expiring.some((n) => expiryInfo(n.expiry).level === 'bad')
+                  ? 'bad'
+                  : expiring.length
+                    ? 'warn'
+                    : undefined
+              }
             />
             <StatCard
               href="/nexus"

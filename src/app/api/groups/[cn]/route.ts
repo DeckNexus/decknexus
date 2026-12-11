@@ -86,16 +86,26 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
         target: cn,
         detail: { destinations: parsed.data.destinations, ports: parsed.data.ports, warnings: ruleWarnings },
       },
-      cfg
+      cfg,
     );
     if (cfg.authMode === 'ldap') {
       const sync = await syncAfterMutation(cfg, user.username, { force: parsed.data.force });
       if (sync.errorResponse) return sync.errorResponse;
-      return jsonOk({ ok: true, rules: filtered, policySync: sync.policySync, warnings: [...ruleWarnings, ...sync.warnings] });
+      return jsonOk({
+        ok: true,
+        rules: filtered,
+        policySync: sync.policySync,
+        warnings: [...ruleWarnings, ...sync.warnings],
+      });
     }
     return jsonOk({ ok: true, rules: filtered, warnings: ruleWarnings });
   } catch (err) {
-    auditFromRequest(req, ip, { actor: user.username, action: 'group.rule_update', target: cn, outcome: 'failure' }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'group.rule_update', target: cn, outcome: 'failure' },
+      cfg,
+    );
     return errorResponse(err, 'Failed to update access rules', { status: 400, req, allowSafeValidation: true });
   }
 }

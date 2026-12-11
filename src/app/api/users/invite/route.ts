@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { issueToken } from '@/lib/invites';
-import { LdapDirectoryClient, assertValidLdapIdent } from '@/lib/ldap';
+import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 const InviteSchema = z.object({
   username: z.string().trim().min(1).max(63),
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (!cfg.allowSignup) {
     return NextResponse.json(
       { error: 'Invites are disabled by administrator policy (DECKNEXUS_ALLOW_SIGNUP).' },
-      { status: 403 }
+      { status: 403 },
     );
   }
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
@@ -34,10 +34,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Only administrators can invite users.' }, { status: 403 });
   }
   if (cfg.authMode !== 'ldap') {
-    return NextResponse.json(
-      { error: 'Invites require LDAP authentication mode.' },
-      { status: 501 }
-    );
+    return NextResponse.json({ error: 'Invites require LDAP authentication mode.' }, { status: 501 });
   }
 
   let body: unknown;
@@ -67,7 +64,7 @@ export async function POST(req: Request) {
         createdBy: user.username,
         ttlMinutes: ttlHours * 60,
       },
-      cfg
+      cfg,
     );
     const inviteUrl = `${cfg.publicUrl}/invite?token=${encodeURIComponent(issued.token)}`;
     const delivery = await notify('user.invited', {
@@ -87,7 +84,7 @@ export async function POST(req: Request) {
         sourceIp: extractClientIp(req),
         ...mapAuditOutcome('ok'),
       },
-      cfg
+      cfg,
     );
     return NextResponse.json(
       {
@@ -98,12 +95,12 @@ export async function POST(req: Request) {
         expiresAt: issued.expiresAt,
         webhookDelivered: delivery.delivered,
       },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+      { status: 201, headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
     return NextResponse.json(
       { error: sanitizePublicError(err, 'Failed to create invite', { allowSafeValidation: true }) },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

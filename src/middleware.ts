@@ -18,7 +18,7 @@ export function middleware(req: Request) {
     if (!check.ok) {
       return NextResponse.json(
         { error: check.error },
-        { status: check.status, headers: { 'Cache-Control': 'no-store', 'x-request-id': requestId } }
+        { status: check.status, headers: { 'Cache-Control': 'no-store', 'x-request-id': requestId } },
       );
     }
     const res = NextResponse.next();

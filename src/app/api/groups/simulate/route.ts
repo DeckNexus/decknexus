@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'username or nodeId, destination, and port (1..65535) are required' },
-      { status: 400 }
+      { status: 400 },
     );
   }
   const { destination, port } = parsed.data;
@@ -61,10 +61,7 @@ export async function POST(req: Request) {
     }
     if (!username) return NextResponse.json({ error: 'username or nodeId is required' }, { status: 400 });
     if (!user.isAdmin && username !== user.username.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'Only administrators can simulate access for other users.' },
-        { status: 403 }
-      );
+      return NextResponse.json({ error: 'Only administrators can simulate access for other users.' }, { status: 403 });
     }
 
     let destinationOwner: string | undefined;
@@ -82,25 +79,16 @@ export async function POST(req: Request) {
     const [groups, rules, qMap] = await Promise.all([
       cfg.authMode === 'ldap'
         ? new LdapDirectoryClient(cfg).listGroups()
-        : Promise.resolve(
-            user.groups.map((cn) => ({ cn, dn: '', members: [user.username] }))
-          ),
+        : Promise.resolve(user.groups.map((cn) => ({ cn, dn: '', members: [user.username] }))),
       loadGroupAccessRules(cfg),
       loadQuarantineMap(cfg).catch(() => ({})),
     ]);
-    const policy = compileHeadscaleAclPolicy(
-      groups,
-      rules,
-      cfg.adminGroups,
-      Object.values(qMap)
-    );
+    const policy = compileHeadscaleAclPolicy(groups, rules, cfg.adminGroups, Object.values(qMap));
     const subjectIsAdmin =
       username === user.username.toLowerCase()
         ? user.isAdmin
         : groups.some(
-            (g) =>
-              cfg.adminGroups.includes(g.cn.toLowerCase()) &&
-              g.members.some((m) => m.toLowerCase() === username)
+            (g) => cfg.adminGroups.includes(g.cn.toLowerCase()) && g.members.some((m) => m.toLowerCase() === username),
           );
 
     const result = simulateAcl(policy, {
@@ -113,14 +101,8 @@ export async function POST(req: Request) {
       destinationTags,
       destinationIps,
     });
-    return NextResponse.json(
-      { username, destination, port, ...result },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return NextResponse.json({ username, destination, port, ...result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'ACL simulation failed') },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: sanitizePublicError(err, 'ACL simulation failed') }, { status: 502 });
   }
 }

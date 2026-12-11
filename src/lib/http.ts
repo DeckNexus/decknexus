@@ -31,15 +31,10 @@ export function assertSecureUrl(rawUrl: string, label: string): URL {
     throw new Error(`Invalid ${label}: not a valid URL`);
   }
   if (parsed.protocol === 'https:' || parsed.protocol === 'wss:') return parsed;
-  if (
-    (parsed.protocol === 'http:' || parsed.protocol === 'ws:') &&
-    LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())
-  ) {
+  if ((parsed.protocol === 'http:' || parsed.protocol === 'ws:') && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
     return parsed;
   }
-  throw new Error(
-    `Refusing cleartext ${parsed.protocol}// connection to non-loopback host for ${label}; use https://`
-  );
+  throw new Error(`Refusing cleartext ${parsed.protocol}// connection to non-loopback host for ${label}; use https://`);
 }
 
 export interface UpstreamRequestOptions {
@@ -137,22 +132,14 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
           service: opts.service,
           status: String(res.status),
         });
-        throw new UpstreamError(
-          opts.service,
-          res.status,
-          extractErrorMessage(parsed, text, res.status),
-          retryable
-        );
+        throw new UpstreamError(opts.service, res.status, extractErrorMessage(parsed, text, res.status), retryable);
       }
       return parsed as T;
     } catch (err) {
       lastError = err;
-      const isTimeout =
-        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       const retryable =
-        isTimeout ||
-        (err instanceof UpstreamError && err.retryable) ||
-        (err instanceof TypeError && method === 'GET');
+        isTimeout || (err instanceof UpstreamError && err.retryable) || (err instanceof TypeError && method === 'GET');
       if (isTimeout) {
         incCounter('decknexus_upstream_errors_total', { service: opts.service, status: 'timeout' });
         lastError = new UpstreamError(opts.service, 504, `request timed out after ${timeoutMs}ms`, true);

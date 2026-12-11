@@ -1,4 +1,4 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { TtlCache, upstreamJson } from './http';
 import { sanitizeHeadscaleUsername } from './ident';
 
@@ -60,7 +60,6 @@ export function extractNodeRegistrationKey(rawInput: string): string {
   return candidate;
 }
 
-
 const nodesCache = new TtlCache<HeadscaleNode[]>(5_000);
 const usersCache = new TtlCache<HeadscaleUser[]>(5_000);
 
@@ -100,7 +99,7 @@ export class HeadscaleClient {
 
   private async listUsersUncached(): Promise<HeadscaleUser[]> {
     const data = await this.request<{ users?: Array<{ id?: string | number; name?: string; createdAt?: string }> }>(
-      '/api/v1/user'
+      '/api/v1/user',
     );
     return (data.users || []).map((u) => ({
       id: String(u.id ?? ''),
@@ -118,7 +117,7 @@ export class HeadscaleClient {
       {
         method: 'POST',
         body: JSON.stringify({ name }),
-      }
+      },
     );
     return {
       id: String(created.user?.id ?? ''),
@@ -167,7 +166,7 @@ export class HeadscaleClient {
     const key = extractNodeRegistrationKey(rawKeyOrCommand);
     const data = await this.request<{ node?: Record<string, unknown> }>(
       `/api/v1/node/register?user=${encodeURIComponent(user.name)}&key=${encodeURIComponent(key)}`,
-      { method: 'POST' }
+      { method: 'POST' },
     );
     const n = data.node || {};
     return {
@@ -210,11 +209,7 @@ export class HeadscaleClient {
   async setNodeTags(nodeId: string, tags: string[]): Promise<void> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
     const cleanTags = Array.from(
-      new Set(
-        tags
-          .map((t) => t.trim().toLowerCase())
-          .filter((t) => /^tag:[a-z0-9-]+$/.test(t))
-      )
+      new Set(tags.map((t) => t.trim().toLowerCase()).filter((t) => /^tag:[a-z0-9-]+$/.test(t))),
     );
     await this.request(`/api/v1/node/${nodeId}/tags`, {
       method: 'POST',
@@ -260,7 +255,7 @@ export class HeadscaleClient {
   async listPreAuthKeys(rawUser: string): Promise<HeadscalePreAuthKey[]> {
     const user = await this.ensureUser(rawUser);
     const data = await this.request<{ preAuthKeys?: Array<Record<string, unknown>> }>(
-      `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`
+      `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`,
     );
     return (data.preAuthKeys || []).map((k) => ({
       id: String(k.id ?? ''),

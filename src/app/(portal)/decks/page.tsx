@@ -6,7 +6,6 @@
  * §7.5 (search/filter/sort/pagination/bulk/stale/CSV).
  */
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   ChevronDown,
@@ -21,30 +20,31 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { HeadscaleNode, HeadscalePreAuthKey } from '@/lib/headscale';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
-  Badge,
-  CopyButton,
-  EmptyState,
-  ErrorBanner,
-  Field,
-  PageHeader,
-  SkeletonRows,
   apiFetch,
+  Badge,
   btnGhost,
   btnPrimary,
   btnSmall,
+  CopyButton,
+  EmptyState,
+  ErrorBanner,
   expiryInfo,
+  Field,
   formatCountdown,
   formatDate,
   inputCls,
+  PageHeader,
   panelCls,
   relativeTime,
+  SkeletonRows,
   useApi,
   useConfirm,
   useCountdown,
   useToast,
 } from '@/components/ui';
+import type { HeadscaleNode, HeadscalePreAuthKey } from '@/lib/headscale';
 
 type Node = HeadscaleNode & {
   advertisedRoutes?: string[];
@@ -122,6 +122,7 @@ export default function DecksPage() {
   const [acceptDns, setAcceptDns] = useState(true);
   const countdown = useCountdown(preAuth?.preAuthKey?.expiration);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: deps are intentional triggers to reset pagination
   useEffect(() => setPage(0), [query, filter, showAll]);
 
   const filtered = useMemo(() => {
@@ -136,17 +137,13 @@ export default function DecksPage() {
         if (n.online || Date.now() - t < staleMs * 86_400_000) return false;
       }
       if (!q) return true;
-      return [n.givenName, n.name, n.user, ...n.ipAddresses, ...tagsOf(n)]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
+      return [n.givenName, n.name, n.user, ...n.ipAddresses, ...tagsOf(n)].join(' ').toLowerCase().includes(q);
     });
     const by = {
       name: (a: Node, b: Node) => (a.givenName || a.name).localeCompare(b.givenName || b.name),
       owner: (a: Node, b: Node) => (a.user || '').localeCompare(b.user || ''),
       lastSeen: (a: Node, b: Node) => Date.parse(b.lastSeen || '') - Date.parse(a.lastSeen || ''),
-      expiry: (a: Node, b: Node) =>
-        (Date.parse(a.expiry || '') || Infinity) - (Date.parse(b.expiry || '') || Infinity),
+      expiry: (a: Node, b: Node) => (Date.parse(a.expiry || '') || Infinity) - (Date.parse(b.expiry || '') || Infinity),
     }[sort];
     return [...list].sort(by);
   }, [nodes, query, filter, sort]);
@@ -170,11 +167,33 @@ export default function DecksPage() {
   async function nodeAction(node: Node, action: 'quarantine' | 'unquarantine' | 'block' | 'expire') {
     const name = node.givenName || node.name;
     if (action === 'block') {
-      if (!(await confirm({ title: `Block ${name}?`, body: 'The device key is expired and the node quarantined. It must re-authenticate to return.', confirmLabel: 'Block device', typeToConfirm: 'BLOCK' }))) return;
+      if (
+        !(await confirm({
+          title: `Block ${name}?`,
+          body: 'The device key is expired and the node quarantined. It must re-authenticate to return.',
+          confirmLabel: 'Block device',
+          typeToConfirm: 'BLOCK',
+        }))
+      )
+        return;
     } else if (action === 'expire') {
-      if (!(await confirm({ title: `Expire key for ${name}?`, body: 'Forces re-authentication on next connection.', confirmLabel: 'Expire key' }))) return;
+      if (
+        !(await confirm({
+          title: `Expire key for ${name}?`,
+          body: 'Forces re-authentication on next connection.',
+          confirmLabel: 'Expire key',
+        }))
+      )
+        return;
     } else if (action === 'quarantine') {
-      if (!(await confirm({ title: `Quarantine ${name}?`, body: 'Access is suspended until an admin releases the device.', confirmLabel: 'Quarantine' }))) return;
+      if (
+        !(await confirm({
+          title: `Quarantine ${name}?`,
+          body: 'Access is suspended until an admin releases the device.',
+          confirmLabel: 'Quarantine',
+        }))
+      )
+        return;
     }
     await act(
       () => apiFetch(`/api/decks/${node.id}`, { method: 'PATCH', body: JSON.stringify({ action }) }),
@@ -184,7 +203,15 @@ export default function DecksPage() {
 
   async function deleteDeck(node: Node) {
     const name = node.givenName || node.name;
-    if (!(await confirm({ title: `Revoke ${name}?`, body: 'The device is removed from the mesh permanently. This cannot be undone.', confirmLabel: 'Revoke device', typeToConfirm: 'REVOKE' }))) return;
+    if (
+      !(await confirm({
+        title: `Revoke ${name}?`,
+        body: 'The device is removed from the mesh permanently. This cannot be undone.',
+        confirmLabel: 'Revoke device',
+        typeToConfirm: 'REVOKE',
+      }))
+    )
+      return;
     await act(() => apiFetch(`/api/decks/${node.id}`, { method: 'DELETE' }), `${name} revoked`);
   }
 
@@ -198,7 +225,14 @@ export default function DecksPage() {
   async function bulk(action: 'quarantine' | 'revoke' | 'expire') {
     const ids = [...selected];
     if (!ids.length) return;
-    if (!(await confirm({ title: `${action} ${ids.length} device(s)?`, confirmLabel: `${action} ${ids.length}`, typeToConfirm: action === 'revoke' ? 'REVOKE' : undefined }))) return;
+    if (
+      !(await confirm({
+        title: `${action} ${ids.length} device(s)?`,
+        confirmLabel: `${action} ${ids.length}`,
+        typeToConfirm: action === 'revoke' ? 'REVOKE' : undefined,
+      }))
+    )
+      return;
     await act(async () => {
       try {
         await apiFetch('/api/decks/bulk', { method: 'POST', body: JSON.stringify({ action, ids }) });
@@ -218,8 +252,15 @@ export default function DecksPage() {
     const rows = [
       ['id', 'name', 'owner', 'online', 'ips', 'tags', 'lastSeen', 'expiry', 'createdAt'],
       ...filtered.map((n) => [
-        n.id, n.givenName || n.name, n.user || '', String(n.online), n.ipAddresses.join(' '),
-        tagsOf(n).join(' '), n.lastSeen || '', n.expiry || '', n.createdAt || '',
+        n.id,
+        n.givenName || n.name,
+        n.user || '',
+        String(n.online),
+        n.ipAddresses.join(' '),
+        tagsOf(n).join(' '),
+        n.lastSeen || '',
+        n.expiry || '',
+        n.createdAt || '',
       ]),
     ];
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -234,10 +275,18 @@ export default function DecksPage() {
   async function generatePreAuthKey() {
     setGeneratingKey(true);
     try {
-      const tags = aclTags.split(',').map((s) => s.trim()).filter(Boolean);
+      const tags = aclTags
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
       const result = await apiFetch<PreAuthResult>('/api/decks/preauth', {
         method: 'POST',
-        body: JSON.stringify({ reusable: isAdmin && reusable, ephemeral, ttlMinutes: ttl, ...(tags.length ? { aclTags: tags } : {}) }),
+        body: JSON.stringify({
+          reusable: isAdmin && reusable,
+          ephemeral,
+          ttlMinutes: ttl,
+          ...(tags.length ? { aclTags: tags } : {}),
+        }),
       });
       setPreAuth(result);
       toast('success', 'Pre-auth key minted — shown once, copy it now');
@@ -254,8 +303,18 @@ export default function DecksPage() {
     : '';
 
   async function revokeKey(id: string) {
-    if (!(await confirm({ title: 'Revoke this pre-auth key?', body: 'Unused keys stop working immediately.', confirmLabel: 'Revoke key' }))) return;
-    await act(() => apiFetch(`/api/decks/preauth/revoke?id=${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Pre-auth key revoked');
+    if (
+      !(await confirm({
+        title: 'Revoke this pre-auth key?',
+        body: 'Unused keys stop working immediately.',
+        confirmLabel: 'Revoke key',
+      }))
+    )
+      return;
+    await act(
+      () => apiFetch(`/api/decks/preauth/revoke?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      'Pre-auth key revoked',
+    );
   }
 
   async function registerByKey(e: React.FormEvent) {
@@ -308,31 +367,59 @@ export default function DecksPage() {
             <Field id="ttl" label="Lifetime">
               <select id="ttl" value={ttl} onChange={(e) => setTtl(Number(e.target.value))} className={inputCls}>
                 {TTL_OPTIONS.filter((o) => isAdmin || o.minutes <= 60).map((o) => (
-                  <option key={o.minutes} value={o.minutes}>{o.label}</option>
+                  <option key={o.minutes} value={o.minutes}>
+                    {o.label}
+                  </option>
                 ))}
               </select>
             </Field>
             <Field id="acl-tags" label="ACL tags (optional)" hint="Comma-separated, e.g. tag:ci">
-              <input id="acl-tags" value={aclTags} onChange={(e) => setAclTags(e.target.value)} placeholder="tag:ci" className={inputCls} />
+              <input
+                id="acl-tags"
+                value={aclTags}
+                onChange={(e) => setAclTags(e.target.value)}
+                placeholder="tag:ci"
+                className={inputCls}
+              />
             </Field>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-mono text-slate-200">
             <label className="flex items-center gap-2 cursor-pointer min-h-11">
-              <input type="checkbox" checked={ephemeral} onChange={(e) => setEphemeral(e.target.checked)} className="h-4 w-4" />
+              <input
+                type="checkbox"
+                checked={ephemeral}
+                onChange={(e) => setEphemeral(e.target.checked)}
+                className="h-4 w-4"
+              />
               Ephemeral (CI/containers)
             </label>
             {isAdmin && (
               <label className="flex items-center gap-2 cursor-pointer min-h-11">
-                <input type="checkbox" checked={reusable} onChange={(e) => setReusable(e.target.checked)} className="h-4 w-4" />
+                <input
+                  type="checkbox"
+                  checked={reusable}
+                  onChange={(e) => setReusable(e.target.checked)}
+                  className="h-4 w-4"
+                />
                 Reusable (admin)
               </label>
             )}
             <label className="flex items-center gap-2 cursor-pointer min-h-11">
-              <input type="checkbox" checked={acceptRoutes} onChange={(e) => setAcceptRoutes(e.target.checked)} className="h-4 w-4" />
+              <input
+                type="checkbox"
+                checked={acceptRoutes}
+                onChange={(e) => setAcceptRoutes(e.target.checked)}
+                className="h-4 w-4"
+              />
               --accept-routes
             </label>
             <label className="flex items-center gap-2 cursor-pointer min-h-11">
-              <input type="checkbox" checked={acceptDns} onChange={(e) => setAcceptDns(e.target.checked)} className="h-4 w-4" />
+              <input
+                type="checkbox"
+                checked={acceptDns}
+                onChange={(e) => setAcceptDns(e.target.checked)}
+                className="h-4 w-4"
+              />
               --accept-dns
             </label>
           </div>
@@ -348,13 +435,26 @@ export default function DecksPage() {
               </div>
               {countdown !== null && (
                 <p className="text-xs font-mono text-slate-300" aria-live="polite">
-                  Key {countdown > 0 ? <>expires in <span className="text-amber-300">{formatCountdown(countdown)}</span></> : <span className="text-rose-300">expired — mint a new one</span>}
+                  Key{' '}
+                  {countdown > 0 ? (
+                    <>
+                      expires in <span className="text-amber-300">{formatCountdown(countdown)}</span>
+                    </>
+                  ) : (
+                    <span className="text-rose-300">expired — mint a new one</span>
+                  )}
                 </p>
               )}
               {preAuth.qrDataUrl && (
                 <div className="flex justify-center pt-1">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={preAuth.qrDataUrl} alt="Device registration QR code" className="rounded-lg border border-cyan-500/30" width={180} height={180} />
+                  <img
+                    src={preAuth.qrDataUrl}
+                    alt="Device registration QR code"
+                    className="rounded-lg border border-cyan-500/30"
+                    width={180}
+                    height={180}
+                  />
                 </div>
               )}
             </div>
@@ -370,12 +470,22 @@ export default function DecksPage() {
                     <span className="text-slate-100">#{k.id}</span>
                     {k.reusable && <Badge tone="info">reusable</Badge>}
                     {k.ephemeral && <Badge tone="muted">ephemeral</Badge>}
-                    {(k.aclTags || []).map((t) => <Badge key={t} tone="muted">{t}</Badge>)}
+                    {(k.aclTags || []).map((t) => (
+                      <Badge key={t} tone="muted">
+                        {t}
+                      </Badge>
+                    ))}
                     <span>created {relativeTime(k.createdAt)}</span>
                     <span className={expiryInfo(k.expiration).level === 'bad' ? 'text-rose-300' : ''}>
                       {expiryInfo(k.expiration).label}
                     </span>
-                    <button type="button" onClick={() => revokeKey(k.id)} className={btnSmall + ' ml-auto bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'}>
+                    <button
+                      type="button"
+                      onClick={() => revokeKey(k.id)}
+                      className={
+                        btnSmall + ' ml-auto bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'
+                      }
+                    >
                       Revoke
                     </button>
                   </li>
@@ -404,7 +514,11 @@ export default function DecksPage() {
                 className={inputCls}
               />
             </Field>
-            <button type="submit" disabled={registering || !mkey.trim()} className={btnPrimary + ' bg-violet-500 hover:bg-violet-400'}>
+            <button
+              type="submit"
+              disabled={registering || !mkey.trim()}
+              className={btnPrimary + ' bg-violet-500 hover:bg-violet-400'}
+            >
               {registering ? 'Registering…' : 'Bind Device to Account'}
             </button>
           </form>
@@ -419,16 +533,36 @@ export default function DecksPage() {
         </section>
       </div>
 
-      <section className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 overflow-hidden" aria-labelledby="devices-h">
+      <section
+        className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 overflow-hidden"
+        aria-labelledby="devices-h"
+      >
         <div className="px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center gap-3">
           <h2 id="devices-h" className="font-mono text-sm font-semibold text-slate-200">
-            {showAll ? `Fleet Devices (${filtered.length} of ${nodes.length})` : `Registered Devices (${nodes.length} / ${data?.maxDevicesPerUser ?? '—'})`}
+            {showAll
+              ? `Fleet Devices (${filtered.length} of ${nodes.length})`
+              : `Registered Devices (${nodes.length} / ${data?.maxDevicesPerUser ?? '—'})`}
           </h2>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="device-search">Search devices</label>
-            <input id="device-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, owner, IP, tag…" className={inputCls + ' !w-52 !py-1.5 !min-h-9 text-xs'} />
-            <label className="sr-only" htmlFor="device-filter">Filter devices</label>
-            <select id="device-filter" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} className={inputCls + ' !w-auto !py-1.5 !min-h-9 text-xs'}>
+            <label className="sr-only" htmlFor="device-search">
+              Search devices
+            </label>
+            <input
+              id="device-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, owner, IP, tag…"
+              className={inputCls + ' !w-52 !py-1.5 !min-h-9 text-xs'}
+            />
+            <label className="sr-only" htmlFor="device-filter">
+              Filter devices
+            </label>
+            <select
+              id="device-filter"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as typeof filter)}
+              className={inputCls + ' !w-auto !py-1.5 !min-h-9 text-xs'}
+            >
               <option value="all">All</option>
               <option value="online">Online</option>
               <option value="offline">Offline</option>
@@ -436,14 +570,25 @@ export default function DecksPage() {
               <option value="stale30">Stale &gt;30d</option>
               <option value="stale90">Stale &gt;90d</option>
             </select>
-            <label className="sr-only" htmlFor="device-sort">Sort devices</label>
-            <select id="device-sort" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className={inputCls + ' !w-auto !py-1.5 !min-h-9 text-xs'}>
+            <label className="sr-only" htmlFor="device-sort">
+              Sort devices
+            </label>
+            <select
+              id="device-sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              className={inputCls + ' !w-auto !py-1.5 !min-h-9 text-xs'}
+            >
               <option value="name">Sort: name</option>
               <option value="lastSeen">Sort: last seen</option>
               <option value="expiry">Sort: expiry</option>
               <option value="owner">Sort: owner</option>
             </select>
-            <button type="button" onClick={exportCsv} className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}>
+            <button
+              type="button"
+              onClick={exportCsv}
+              className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}
+            >
               <Download className="h-3.5 w-3.5" aria-hidden /> CSV
             </button>
           </div>
@@ -453,11 +598,35 @@ export default function DecksPage() {
           <div className="px-5 py-2.5 bg-violet-500/10 border-b border-violet-500/30 flex flex-wrap items-center gap-2 text-xs font-mono text-violet-200">
             <span>{selected.size} selected</span>
             {isAdmin && (
-              <button type="button" onClick={() => bulk('quarantine')} className={btnSmall + ' bg-amber-500/15 text-amber-300 border-amber-500/35'}>Bulk quarantine</button>
+              <button
+                type="button"
+                onClick={() => bulk('quarantine')}
+                className={btnSmall + ' bg-amber-500/15 text-amber-300 border-amber-500/35'}
+              >
+                Bulk quarantine
+              </button>
             )}
-            <button type="button" onClick={() => bulk('expire')} className={btnSmall + ' bg-slate-900 text-slate-200 border-slate-700'}>Bulk expire</button>
-            <button type="button" onClick={() => bulk('revoke')} className={btnSmall + ' bg-rose-500/15 text-rose-300 border-rose-500/35'}>Bulk revoke</button>
-            <button type="button" onClick={() => setSelected(new Set())} className={btnSmall + ' bg-transparent text-slate-300 border-slate-700'}>Clear</button>
+            <button
+              type="button"
+              onClick={() => bulk('expire')}
+              className={btnSmall + ' bg-slate-900 text-slate-200 border-slate-700'}
+            >
+              Bulk expire
+            </button>
+            <button
+              type="button"
+              onClick={() => bulk('revoke')}
+              className={btnSmall + ' bg-rose-500/15 text-rose-300 border-rose-500/35'}
+            >
+              Bulk revoke
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              className={btnSmall + ' bg-transparent text-slate-300 border-slate-700'}
+            >
+              Clear
+            </button>
           </div>
         )}
 
@@ -482,13 +651,29 @@ export default function DecksPage() {
                     <th scope="col" className="px-4 py-3">
                       <span className="sr-only">Select</span>
                     </th>
-                    <th scope="col" className="px-4 py-3">Status</th>
-                    <th scope="col" className="px-4 py-3">Device</th>
-                    {showAll && <th scope="col" className="px-4 py-3">Owner</th>}
-                    <th scope="col" className="px-4 py-3">Mesh IPs</th>
-                    <th scope="col" className="px-4 py-3">Last seen</th>
-                    <th scope="col" className="px-4 py-3">Key expiry</th>
-                    <th scope="col" className="px-4 py-3 text-right">Actions</th>
+                    <th scope="col" className="px-4 py-3">
+                      Status
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Device
+                    </th>
+                    {showAll && (
+                      <th scope="col" className="px-4 py-3">
+                        Owner
+                      </th>
+                    )}
+                    <th scope="col" className="px-4 py-3">
+                      Mesh IPs
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Last seen
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Key expiry
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
@@ -515,7 +700,12 @@ export default function DecksPage() {
                       {expanded === node.id && (
                         <tr>
                           <td colSpan={showAll ? 8 : 7} className="px-4 py-4 bg-slate-950/60">
-                            <DeviceDrawer node={node} suffix={suffix} onRename={renameDeck} onExpire={() => nodeAction(node, 'expire')} />
+                            <DeviceDrawer
+                              node={node}
+                              suffix={suffix}
+                              onRename={renameDeck}
+                              onExpire={() => nodeAction(node, 'expire')}
+                            />
                           </td>
                         </tr>
                       )}
@@ -533,24 +723,53 @@ export default function DecksPage() {
                     <StatusBadges node={node} />
                   </div>
                   <div className="text-xs font-mono text-slate-300">
-                    {node.ipAddresses.join(', ') || 'no IPs'} • seen {relativeTime(node.lastSeen)} • {expiryInfo(node.expiry).label}
+                    {node.ipAddresses.join(', ') || 'no IPs'} • seen {relativeTime(node.lastSeen)} •{' '}
+                    {expiryInfo(node.expiry).label}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={() => setExpanded(expanded === node.id ? null : node.id)} className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'} aria-expanded={expanded === node.id}>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(expanded === node.id ? null : node.id)}
+                      className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}
+                      aria-expanded={expanded === node.id}
+                    >
                       Details
                     </button>
                     <RowActions node={node} isAdmin={isAdmin} onAction={nodeAction} onDelete={deleteDeck} />
                   </div>
-                  {expanded === node.id && <DeviceDrawer node={node} suffix={suffix} onRename={renameDeck} onExpire={() => nodeAction(node, 'expire')} />}
+                  {expanded === node.id && (
+                    <DeviceDrawer
+                      node={node}
+                      suffix={suffix}
+                      onRename={renameDeck}
+                      onExpire={() => nodeAction(node, 'expire')}
+                    />
+                  )}
                 </div>
               ))}
             </div>
             {pageCount > 1 && (
               <div className="px-5 py-3 border-t border-slate-800 flex items-center justify-between text-xs font-mono text-slate-300">
-                <span>Page {page + 1} of {pageCount}</span>
+                <span>
+                  Page {page + 1} of {pageCount}
+                </span>
                 <div className="flex gap-2">
-                  <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}>Previous</button>
-                  <button type="button" disabled={page >= pageCount - 1} onClick={() => setPage(page + 1)} className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}>Next</button>
+                  <button
+                    type="button"
+                    disabled={page === 0}
+                    onClick={() => setPage(page - 1)}
+                    className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= pageCount - 1}
+                    onClick={() => setPage(page + 1)}
+                    className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-200'}
+                  >
+                    Next
+                  </button>
                 </div>
               </div>
             )}
@@ -593,20 +812,36 @@ function RowActions({
     <>
       {isAdmin &&
         (isQuarantined(node) ? (
-          <button type="button" onClick={() => onAction(node, 'unquarantine')} className={btnSmall + ' bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/35'}>
+          <button
+            type="button"
+            onClick={() => onAction(node, 'unquarantine')}
+            className={btnSmall + ' bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/35'}
+          >
             <ShieldCheck className="h-3 w-3" aria-hidden /> Release
           </button>
         ) : (
-          <button type="button" onClick={() => onAction(node, 'quarantine')} className={btnSmall + ' bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border-amber-500/35'}>
+          <button
+            type="button"
+            onClick={() => onAction(node, 'quarantine')}
+            className={btnSmall + ' bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border-amber-500/35'}
+          >
             <ShieldAlert className="h-3 w-3" aria-hidden /> Quarantine
           </button>
         ))}
       {isAdmin && (
-        <button type="button" onClick={() => onAction(node, 'block')} className={btnSmall + ' bg-orange-500/15 hover:bg-orange-500/30 text-orange-300 border-orange-500/35'}>
+        <button
+          type="button"
+          onClick={() => onAction(node, 'block')}
+          className={btnSmall + ' bg-orange-500/15 hover:bg-orange-500/30 text-orange-300 border-orange-500/35'}
+        >
           <Ban className="h-3 w-3" aria-hidden /> Block
         </button>
       )}
-      <button type="button" onClick={() => onDelete(node)} className={btnSmall + ' bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'}>
+      <button
+        type="button"
+        onClick={() => onDelete(node)}
+        className={btnSmall + ' bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 border-rose-500/30'}
+      >
         <Trash2 className="h-3 w-3" aria-hidden /> Revoke
       </button>
     </>
@@ -637,10 +872,21 @@ function DeviceRow(props: {
           className="h-4 w-4"
         />
       </td>
-      <td className="px-4 py-3"><StatusBadges node={node} /></td>
       <td className="px-4 py-3">
-        <button type="button" onClick={props.onToggle} aria-expanded={props.expanded} className="inline-flex items-center gap-1 font-semibold text-slate-100 hover:text-cyan-300 cursor-pointer min-h-9">
-          {props.expanded ? <ChevronDown className="h-3.5 w-3.5" aria-hidden /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden />}
+        <StatusBadges node={node} />
+      </td>
+      <td className="px-4 py-3">
+        <button
+          type="button"
+          onClick={props.onToggle}
+          aria-expanded={props.expanded}
+          className="inline-flex items-center gap-1 font-semibold text-slate-100 hover:text-cyan-300 cursor-pointer min-h-9"
+        >
+          {props.expanded ? (
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          )}
           {node.givenName || node.name}
         </button>
         {tagsOf(node).length > 0 && <div className="text-violet-300">{tagsOf(node).join(', ')}</div>}
@@ -648,7 +894,9 @@ function DeviceRow(props: {
       {props.showAll && <td className="px-4 py-3 text-slate-300">{node.user || '—'}</td>}
       <td className="px-4 py-3 text-cyan-300">{node.ipAddresses.join(', ') || '—'}</td>
       <td className="px-4 py-3 text-slate-300">{node.online ? 'now' : relativeTime(node.lastSeen)}</td>
-      <td className={`px-4 py-3 ${exp.level === 'bad' ? 'text-rose-300' : exp.level === 'warn' ? 'text-amber-300' : 'text-slate-300'}`}>
+      <td
+        className={`px-4 py-3 ${exp.level === 'bad' ? 'text-rose-300' : exp.level === 'warn' ? 'text-amber-300' : 'text-slate-300'}`}
+      >
         {exp.label}
       </td>
       <td className="px-4 py-3 text-right">
@@ -690,16 +938,35 @@ function DeviceDrawer({
             <CopyButton text={ip} label={`Copy IP ${ip}`} />
           </div>
         ))}
-        <div className="flex gap-2"><dt className="text-slate-400 w-28 shrink-0">Owner</dt><dd className="text-slate-200">{node.user || '—'}</dd></div>
-        <div className="flex gap-2"><dt className="text-slate-400 w-28 shrink-0">Created</dt><dd className="text-slate-200">{formatDate(node.createdAt)}</dd></div>
-        <div className="flex gap-2"><dt className="text-slate-400 w-28 shrink-0">Last seen</dt><dd className="text-slate-200">{node.online ? 'online now' : `${relativeTime(node.lastSeen)} (${formatDate(node.lastSeen)})`}</dd></div>
         <div className="flex gap-2">
-          <dt className="text-slate-400 w-28 shrink-0">Key expiry</dt>
-          <dd className={exp.level === 'bad' ? 'text-rose-300' : exp.level === 'warn' ? 'text-amber-300' : 'text-slate-200'}>
-            {exp.label}{node.expiry ? ` (${formatDate(node.expiry)})` : ''}
+          <dt className="text-slate-400 w-28 shrink-0">Owner</dt>
+          <dd className="text-slate-200">{node.user || '—'}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-slate-400 w-28 shrink-0">Created</dt>
+          <dd className="text-slate-200">{formatDate(node.createdAt)}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-slate-400 w-28 shrink-0">Last seen</dt>
+          <dd className="text-slate-200">
+            {node.online ? 'online now' : `${relativeTime(node.lastSeen)} (${formatDate(node.lastSeen)})`}
           </dd>
         </div>
-        <div className="flex gap-2"><dt className="text-slate-400 w-28 shrink-0">Tags</dt><dd className="text-violet-300">{tagsOf(node).join(', ') || '—'}</dd></div>
+        <div className="flex gap-2">
+          <dt className="text-slate-400 w-28 shrink-0">Key expiry</dt>
+          <dd
+            className={
+              exp.level === 'bad' ? 'text-rose-300' : exp.level === 'warn' ? 'text-amber-300' : 'text-slate-200'
+            }
+          >
+            {exp.label}
+            {node.expiry ? ` (${formatDate(node.expiry)})` : ''}
+          </dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-slate-400 w-28 shrink-0">Tags</dt>
+          <dd className="text-violet-300">{tagsOf(node).join(', ') || '—'}</dd>
+        </div>
       </dl>
       <div className="space-y-3">
         <div>
@@ -716,11 +983,24 @@ function DeviceDrawer({
           }}
         >
           <div className="flex-1 min-w-[160px]">
-            <label htmlFor={`rename-${node.id}`} className="block text-slate-400 mb-1">Rename device</label>
-            <input id={`rename-${node.id}`} value={name} onChange={(e) => setName(e.target.value)} className={inputCls + ' !py-1.5 !min-h-9 text-xs'} />
+            <label htmlFor={`rename-${node.id}`} className="block text-slate-400 mb-1">
+              Rename device
+            </label>
+            <input
+              id={`rename-${node.id}`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={inputCls + ' !py-1.5 !min-h-9 text-xs'}
+            />
           </div>
-          <button type="submit" className={btnSmall + ' bg-cyan-500/20 text-cyan-200 border-cyan-500/40'}>Rename</button>
-          <button type="button" onClick={onExpire} className={btnSmall + ' bg-amber-500/15 text-amber-300 border-amber-500/35'}>
+          <button type="submit" className={btnSmall + ' bg-cyan-500/20 text-cyan-200 border-cyan-500/40'}>
+            Rename
+          </button>
+          <button
+            type="button"
+            onClick={onExpire}
+            className={btnSmall + ' bg-amber-500/15 text-amber-300 border-amber-500/35'}
+          >
             Expire key / force re-auth
           </button>
         </form>

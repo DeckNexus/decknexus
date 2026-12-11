@@ -26,7 +26,12 @@ export async function GET() {
       const visibleRules = user.isAdmin
         ? allRules
         : allRules.filter((r) => user.groups.some((g) => g.toLowerCase() === r.groupCn.toLowerCase()));
-      return jsonOk({ groups: visibleGroups, rules: visibleRules, canCreateGroup: false, canManageGroups: user.isAdmin });
+      return jsonOk({
+        groups: visibleGroups,
+        rules: visibleRules,
+        canCreateGroup: false,
+        canManageGroups: user.isAdmin,
+      });
     }
     const allGroups = await new LdapDirectoryClient(cfg).listGroups();
     const caller = user.username.toLowerCase();
@@ -50,8 +55,7 @@ export async function POST(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
   if (cfg.authMode !== 'ldap') return jsonError('Group management requires LDAP mode', 400);
-  const allowed =
-    cfg.groupCreationPolicy === 'delegated' || (cfg.groupCreationPolicy === 'admins' && user.isAdmin);
+  const allowed = cfg.groupCreationPolicy === 'delegated' || (cfg.groupCreationPolicy === 'admins' && user.isAdmin);
   if (!allowed) return jsonError('Group creation is restricted by policy', 403);
   const parsed = await parseJsonBody(req, CreateGroupSchema, {
     maxBytes: 4096,
@@ -62,12 +66,22 @@ export async function POST(req: Request) {
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
   if (!user.isAdmin) {
     const quota = groupCreateLimiter.reserve(`groupcreate:${user.username.toLowerCase()}`);
     if (!quota.allowed) {
-      return jsonError('Group creation quota reached. Please wait before creating more groups.', 429, {}, { 'Retry-After': String(quota.retryAfterSeconds) });
+      return jsonError(
+        'Group creation quota reached. Please wait before creating more groups.',
+        429,
+        {},
+        { 'Retry-After': String(quota.retryAfterSeconds) },
+      );
     }
   }
 
@@ -81,7 +95,12 @@ export async function POST(req: Request) {
     if (sync.errorResponse) return sync.errorResponse;
     return jsonOk({ group, policySync: sync.policySync, warnings: sync.warnings }, 201);
   } catch (err) {
-    auditFromRequest(req, ip, { actor: user.username, action: 'group.create', target: parsed.data.cn, outcome: 'failure' }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'group.create', target: parsed.data.cn, outcome: 'failure' },
+      cfg,
+    );
     return errorResponse(err, 'Failed to create group', { status: 400, req, allowSafeValidation: true });
   }
 }

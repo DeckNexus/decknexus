@@ -12,7 +12,7 @@ import {
   loginIpLimiter,
   progressiveDelayMs,
 } from '@/lib/security';
-import { buildSessionCookieOptions, signSessionToken, type SessionUser } from '@/lib/session';
+import { buildSessionCookieOptions, type SessionUser, signSessionToken } from '@/lib/session';
 
 const LoginSchema = z
   .object({
@@ -41,9 +41,19 @@ export async function POST(req: Request) {
     if (ipRes.allowed) loginIpLimiter.release(ip);
     if (acctRes.allowed) loginAccountLimiter.release(accountKey);
     if (globalRes.allowed) loginGlobalAccountLimiter.release(globalKey);
-    auditFromRequest(req, ip, { actor: username, action: 'auth.login', outcome: 'denied', detail: { reason: 'rate_limited' } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: username, action: 'auth.login', outcome: 'denied', detail: { reason: 'rate_limited' } },
+      cfg,
+    );
     const retryAfter = Math.max(ipRes.retryAfterSeconds, acctRes.retryAfterSeconds, globalRes.retryAfterSeconds, 1);
-    return jsonError('Too many login attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(retryAfter) });
+    return jsonError(
+      'Too many login attempts. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(retryAfter) },
+    );
   }
 
   const delay = progressiveDelayMs(loginGlobalAccountLimiter.count(globalKey));
@@ -103,7 +113,12 @@ export async function POST(req: Request) {
     loginIpLimiter.release(ip);
     loginAccountLimiter.release(accountKey);
     loginGlobalAccountLimiter.release(globalKey);
-    auditFromRequest(req, ip, { actor: username, action: 'auth.login', outcome: 'failure', detail: { reason: 'directory_unavailable' } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: username, action: 'auth.login', outcome: 'failure', detail: { reason: 'directory_unavailable' } },
+      cfg,
+    );
     return jsonError('Directory authentication unavailable', 503);
   }
 
@@ -116,7 +131,12 @@ export async function POST(req: Request) {
   loginGlobalAccountLimiter.reset(globalKey);
   loginIpLimiter.release(ip);
   const token = await signSessionToken(user, cfg, { authTime: Date.now() });
-  auditFromRequest(req, ip, { actor: user.username, action: 'auth.login', detail: { authMode: user.authMode, isAdmin: user.isAdmin } }, cfg);
+  auditFromRequest(
+    req,
+    ip,
+    { actor: user.username, action: 'auth.login', detail: { authMode: user.authMode, isAdmin: user.isAdmin } },
+    cfg,
+  );
   const res = jsonOk({ user });
   const cookieOpts = buildSessionCookieOptions(cfg);
   res.cookies.set(cookieOpts.name, token, cookieOpts);

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   apiFetch,
   Badge,
@@ -9,8 +9,8 @@ import {
   btnPrimary,
   EmptyState,
   ErrorBanner,
-  panelCls,
   PageHeader,
+  panelCls,
   SkeletonRows,
   useApi,
   useConfirm,
@@ -34,12 +34,9 @@ interface AiState {
 
 const TIER_DESCRIPTIONS: Record<string, string> = {
   auto: 'Let Switchyard pick per request — balances speed, quality, and cost automatically.',
-  'eluvix/fast-local':
-    'Local models only: fastest replies and zero per-token cost, best for quick questions.',
-  'eluvix/code-specialist':
-    'Routed to code-tuned models: stronger at writing and debugging code, moderate cost.',
-  'eluvix/heavy-reasoning':
-    'Larger reasoning models for hard multi-step problems: slower and pricier per request.',
+  'eluvix/fast-local': 'Local models only: fastest replies and zero per-token cost, best for quick questions.',
+  'eluvix/code-specialist': 'Routed to code-tuned models: stronger at writing and debugging code, moderate cost.',
+  'eluvix/heavy-reasoning': 'Larger reasoning models for hard multi-step problems: slower and pricier per request.',
   'eluvix/frontier-verified':
     'Top frontier models with verification passes: highest quality, highest cost and latency.',
 };
@@ -67,8 +64,7 @@ export default function AiSettingsPage() {
   }, [state]);
 
   const dirty =
-    state !== null && tier !== null && memoryOn !== null &&
-    (tier !== state.tier || memoryOn !== state.memoryOn);
+    state !== null && tier !== null && memoryOn !== null && (tier !== state.tier || memoryOn !== state.memoryOn);
 
   async function savePrefs() {
     if (tier === null || memoryOn === null) return;
@@ -111,16 +107,12 @@ export default function AiSettingsPage() {
     }
   }
 
-
   return (
     <div className="space-y-6">
       <PageHeader title="ELUVIX SOVEREIGN AI & MEMORY">
-        Every user receives an isolated <span className="font-mono text-cyan-300">elx_</span> API key
-        scoped to{' '}
-        <span className="font-mono text-slate-200">
-          {state ? state.eluvixUserId : 'your directory identity'}
-        </span>{' '}
-        for private memory and Switchyard tier routing.
+        Every user receives an isolated <span className="font-mono text-cyan-300">elx_</span> API key scoped to{' '}
+        <span className="font-mono text-slate-200">{state ? state.eluvixUserId : 'your directory identity'}</span> for
+        private memory and Switchyard tier routing.
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
@@ -131,16 +123,14 @@ export default function AiSettingsPage() {
         </div>
       ) : !state ? (
         <EmptyState>
-          Couldn&apos;t load your AI settings — use Retry above. Nothing is shown here rather than
-          guessing your tier or memory preference.
+          Couldn&apos;t load your AI settings — use Retry above. Nothing is shown here rather than guessing your tier or
+          memory preference.
         </EmptyState>
       ) : (
         <>
           <div className="grid md:grid-cols-2 gap-5 items-start">
             <section className={panelCls + ' border-cyan-500/25 space-y-4'} aria-label="Routing and memory preferences">
-              <h2 className="font-mono text-sm font-semibold text-cyan-300">
-                Default Switchyard Policy
-              </h2>
+              <h2 className="font-mono text-sm font-semibold text-cyan-300">Default Switchyard Policy</h2>
 
               <fieldset className="space-y-2">
                 <legend className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">
@@ -191,29 +181,21 @@ export default function AiSettingsPage() {
                   </span>
                 </label>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  What is stored: episodic summaries and thread context from your WatchTalk / AI
-                  conversations, scoped to your personal Eluvix user key — not shared with other
-                  users. Turning this off stops new syncing. Export/clear of already-stored memory
-                  is not available: the Eluvix admin API DeckNexus uses has no memory
-                  export or deletion endpoint yet.
+                  What is stored: episodic summaries and thread context from your WatchTalk / AI conversations, scoped
+                  to your personal Eluvix user key — not shared with other users. Turning this off stops new syncing.
+                  Export/clear of already-stored memory is not available: the Eluvix admin API DeckNexus uses has no
+                  memory export or deletion endpoint yet.
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={saveBusy || !dirty}
-                onClick={savePrefs}
-                className={btnPrimary}
-              >
+              <button type="button" disabled={saveBusy || !dirty} onClick={savePrefs} className={btnPrimary}>
                 {saveBusy ? 'Saving…' : dirty ? 'Save Preferences' : 'Saved'}
               </button>
             </section>
 
             <section className={panelCls + ' space-y-4'} aria-label="Scoped key and gateway">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-mono text-sm font-semibold text-slate-200">
-                  Scoped Key &amp; Gateway
-                </h2>
+                <h2 className="font-mono text-sm font-semibold text-slate-200">Scoped Key &amp; Gateway</h2>
                 <button type="button" disabled={rotateBusy} onClick={rotateKey} className={btnGhost}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                   {rotateBusy ? 'Rotating…' : 'Rotate Key'}
@@ -240,14 +222,13 @@ export default function AiSettingsPage() {
               </div>
               {state.gateway == null && (
                 <p className="text-xs text-slate-300">
-                  The server didn&apos;t report gateway status, so we can&apos;t say whether the
-                  Eluvix gateway is reachable right now.
+                  The server didn&apos;t report gateway status, so we can&apos;t say whether the Eluvix gateway is
+                  reachable right now.
                 </p>
               )}
               {state.gateway != null && !state.gateway.reachable && (
                 <p className="text-xs text-slate-300">
-                  The Eluvix gateway did not respond. AI requests from your watch may fail until it
-                  is back.
+                  The Eluvix gateway did not respond. AI requests from your watch may fail until it is back.
                 </p>
               )}
 
@@ -265,9 +246,15 @@ export default function AiSettingsPage() {
                       <caption className="sr-only">Your scoped Eluvix API keys</caption>
                       <thead>
                         <tr className="border-b border-slate-800 text-slate-300">
-                          <th scope="col" className="py-2 pr-3 font-medium">Label</th>
-                          <th scope="col" className="py-2 pr-3 font-medium">Prefix</th>
-                          <th scope="col" className="py-2 font-medium">Daily spend cap</th>
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Label
+                          </th>
+                          <th scope="col" className="py-2 pr-3 font-medium">
+                            Prefix
+                          </th>
+                          <th scope="col" className="py-2 font-medium">
+                            Daily spend cap
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/80">

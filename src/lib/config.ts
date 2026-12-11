@@ -97,37 +97,79 @@ export interface DeckNexusConfig {
 }
 
 export const KNOWN_ENV_KEYS = new Set([
-  'DECKNEXUS_PORTAL_NAME', 'DECKNEXUS_PUBLIC_URL', 'DECKNEXUS_HEADSCALE_PUBLIC_URL',
-  'DECKNEXUS_HEADSCALE_API_URL', 'DECKNEXUS_HEADSCALE_API_KEY', 'DECKNEXUS_HEADSCALE_API_KEY_FILE',
-  'DECKNEXUS_WATCHTALK_API_URL', 'DECKNEXUS_WATCHTALK_ADMIN_TOKEN', 'DECKNEXUS_WATCHTALK_ADMIN_TOKEN_FILE',
-  'DECKNEXUS_WATCHTALK_TAILNET_WS_URL', 'DECKNEXUS_WATCHTALK_WAN_WS_URL',
-  'DECKNEXUS_ELUVIX_API_URL', 'DECKNEXUS_ELUVIX_ADMIN_KEY', 'DECKNEXUS_ELUVIX_ADMIN_KEY_FILE',
-  'DECKNEXUS_DEFAULT_TIER', 'DECKNEXUS_DEFAULT_DAILY_SPEND_USD',
-  'DECKNEXUS_EDGE_ACCESS_CLIENT_ID', 'DECKNEXUS_EDGE_ACCESS_CLIENT_ID_FILE',
-  'DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET', 'DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET_FILE',
-  'DECKNEXUS_AUTH_MODE', 'DECKNEXUS_LDAP_URL', 'DECKNEXUS_LDAP_BASE_DN',
-  'DECKNEXUS_LDAP_USERS_OU', 'DECKNEXUS_LDAP_GROUPS_OU', 'DECKNEXUS_LDAP_BIND_DN',
-  'DECKNEXUS_LDAP_BIND_PASSWORD', 'DECKNEXUS_LDAP_BIND_PASSWORD_FILE',
-  'DECKNEXUS_LDAP_CA_FILE', 'DECKNEXUS_LDAP_START_TLS',
-  'DECKNEXUS_ADMIN_GROUPS', 'DECKNEXUS_SESSION_SECRET', 'DECKNEXUS_SESSION_SECRET_FILE',
-  'DECKNEXUS_SESSION_SECRET_PREVIOUS', 'DECKNEXUS_SESSION_SECRET_PREVIOUS_FILE',
-  'DECKNEXUS_SESSION_TTL_SECONDS', 'DECKNEXUS_SESSION_IDLE_SECONDS',
-  'DECKNEXUS_STEP_UP_MAX_AGE_SECONDS', 'DECKNEXUS_TRUSTED_PROXIES',
-  'DECKNEXUS_ALLOW_SIGNUP', 'DECKNEXUS_ALLOW_PASSWORD_RESET', 'DECKNEXUS_ALLOW_PASSWORD_CHANGE',
-  'DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT', 'DECKNEXUS_ALLOW_DEVICE_REGISTRATION',
-  'DECKNEXUS_ALLOW_INSECURE_LDAP', 'DECKNEXUS_ALLOW_INSECURE_UPSTREAM',
-  'DECKNEXUS_GROUP_CREATION_POLICY', 'DECKNEXUS_MAX_DEVICES_PER_USER',
-  'DECKNEXUS_GROUP_RULES_PATH', 'DECKNEXUS_DEVICE_STATE_PATH', 'DECKNEXUS_HEADSCALE_POLICY_PATH',
-  'DECKNEXUS_STATE_DIR', 'DECKNEXUS_AUDIT_LOG_PATH',
-  'DECKNEXUS_POLICY_SHRINK_THRESHOLD', 'DECKNEXUS_UPSTREAM_TIMEOUT_MS',
-  'DECKNEXUS_BUILD_VERSION', 'DECKNEXUS_BUILD_COMMIT',
-  'DECKNEXUS_STANDALONE_ADMIN_USER', 'DECKNEXUS_STANDALONE_ADMIN_PASSWORD',
+  'DECKNEXUS_PORTAL_NAME',
+  'DECKNEXUS_PUBLIC_URL',
+  'DECKNEXUS_HEADSCALE_PUBLIC_URL',
+  'DECKNEXUS_HEADSCALE_API_URL',
+  'DECKNEXUS_HEADSCALE_API_KEY',
+  'DECKNEXUS_HEADSCALE_API_KEY_FILE',
+  'DECKNEXUS_WATCHTALK_API_URL',
+  'DECKNEXUS_WATCHTALK_ADMIN_TOKEN',
+  'DECKNEXUS_WATCHTALK_ADMIN_TOKEN_FILE',
+  'DECKNEXUS_WATCHTALK_TAILNET_WS_URL',
+  'DECKNEXUS_WATCHTALK_WAN_WS_URL',
+  'DECKNEXUS_ELUVIX_API_URL',
+  'DECKNEXUS_ELUVIX_ADMIN_KEY',
+  'DECKNEXUS_ELUVIX_ADMIN_KEY_FILE',
+  'DECKNEXUS_DEFAULT_TIER',
+  'DECKNEXUS_DEFAULT_DAILY_SPEND_USD',
+  'DECKNEXUS_EDGE_ACCESS_CLIENT_ID',
+  'DECKNEXUS_EDGE_ACCESS_CLIENT_ID_FILE',
+  'DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET',
+  'DECKNEXUS_EDGE_ACCESS_CLIENT_SECRET_FILE',
+  'DECKNEXUS_AUTH_MODE',
+  'DECKNEXUS_LDAP_URL',
+  'DECKNEXUS_LDAP_BASE_DN',
+  'DECKNEXUS_LDAP_USERS_OU',
+  'DECKNEXUS_LDAP_GROUPS_OU',
+  'DECKNEXUS_LDAP_BIND_DN',
+  'DECKNEXUS_LDAP_BIND_PASSWORD',
+  'DECKNEXUS_LDAP_BIND_PASSWORD_FILE',
+  'DECKNEXUS_LDAP_CA_FILE',
+  'DECKNEXUS_LDAP_START_TLS',
+  'DECKNEXUS_ADMIN_GROUPS',
+  'DECKNEXUS_SESSION_SECRET',
+  'DECKNEXUS_SESSION_SECRET_FILE',
+  'DECKNEXUS_SESSION_SECRET_PREVIOUS',
+  'DECKNEXUS_SESSION_SECRET_PREVIOUS_FILE',
+  'DECKNEXUS_SESSION_TTL_SECONDS',
+  'DECKNEXUS_SESSION_IDLE_SECONDS',
+  'DECKNEXUS_STEP_UP_MAX_AGE_SECONDS',
+  'DECKNEXUS_TRUSTED_PROXIES',
+  'DECKNEXUS_ALLOW_SIGNUP',
+  'DECKNEXUS_ALLOW_PASSWORD_RESET',
+  'DECKNEXUS_ALLOW_PASSWORD_CHANGE',
+  'DECKNEXUS_ALLOW_SSH_KEY_MANAGEMENT',
+  'DECKNEXUS_ALLOW_DEVICE_REGISTRATION',
+  'DECKNEXUS_ALLOW_INSECURE_LDAP',
+  'DECKNEXUS_ALLOW_INSECURE_UPSTREAM',
+  'DECKNEXUS_GROUP_CREATION_POLICY',
+  'DECKNEXUS_MAX_DEVICES_PER_USER',
+  'DECKNEXUS_GROUP_RULES_PATH',
+  'DECKNEXUS_DEVICE_STATE_PATH',
+  'DECKNEXUS_HEADSCALE_POLICY_PATH',
+  'DECKNEXUS_STATE_DIR',
+  'DECKNEXUS_AUDIT_LOG_PATH',
+  'DECKNEXUS_POLICY_SHRINK_THRESHOLD',
+  'DECKNEXUS_UPSTREAM_TIMEOUT_MS',
+  'DECKNEXUS_BUILD_VERSION',
+  'DECKNEXUS_BUILD_COMMIT',
+  'DECKNEXUS_STANDALONE_ADMIN_USER',
+  'DECKNEXUS_STANDALONE_ADMIN_PASSWORD',
   'DECKNEXUS_STANDALONE_ADMIN_PASSWORD_FILE',
-  'DECKNEXUS_CADDY_PATH', 'DECKNEXUS_ENV_FILE', 'DECKNEXUS_ENV_PATH',
-  'DECKNEXUS_MAGICDNS_SUFFIX', 'DECKNEXUS_DNS_NAMESERVERS', 'DECKNEXUS_DNS_SPLIT',
-  'DECKNEXUS_DNS_SEARCH_DOMAINS', 'DECKNEXUS_WEBHOOK_URL', 'DECKNEXUS_WEBHOOK_SECRET',
-  'DECKNEXUS_WEBHOOK_SECRET_FILE', 'DECKNEXUS_TOKEN_STATE_PATH',
-  'DECKNEXUS_INVITE_TTL_HOURS', 'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES',
+  'DECKNEXUS_CADDY_PATH',
+  'DECKNEXUS_ENV_FILE',
+  'DECKNEXUS_ENV_PATH',
+  'DECKNEXUS_MAGICDNS_SUFFIX',
+  'DECKNEXUS_DNS_NAMESERVERS',
+  'DECKNEXUS_DNS_SPLIT',
+  'DECKNEXUS_DNS_SEARCH_DOMAINS',
+  'DECKNEXUS_WEBHOOK_URL',
+  'DECKNEXUS_WEBHOOK_SECRET',
+  'DECKNEXUS_WEBHOOK_SECRET_FILE',
+  'DECKNEXUS_TOKEN_STATE_PATH',
+  'DECKNEXUS_INVITE_TTL_HOURS',
+  'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES',
 ]);
 
 const warnedKeys = new Set<string>();
@@ -145,7 +187,9 @@ function pick(env: Env, deckKey: string): string | undefined {
   const legacyKey = deckKey.replace(/^DECKNEXUS_/, 'VOXNEXUS_');
   const legacy = env[legacyKey];
   if (legacy !== undefined && legacy.trim() !== '') {
-    warnOnce(legacyKey, 'VOXNEXUS_* env alias is deprecated and will be removed in v0.3.0; rename to DECKNEXUS_*', { key: legacyKey });
+    warnOnce(legacyKey, 'VOXNEXUS_* env alias is deprecated and will be removed in v0.3.0; rename to DECKNEXUS_*', {
+      key: legacyKey,
+    });
     return legacy;
   }
   return direct;
@@ -192,7 +236,7 @@ function readSecret(env: Env, key: string): string {
       return fs.readFileSync(trimmed, 'utf8').trim();
     } catch (err) {
       throw new ConfigError(
-        `Cannot read secret file for ${key} (${trimmed}): ${err instanceof Error ? err.message : String(err)}`
+        `Cannot read secret file for ${key} (${trimmed}): ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -200,7 +244,10 @@ function readSecret(env: Env, key: string): string {
 }
 
 export function normalizeEluvixUrl(raw: string): string {
-  const cleaned = raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+  const cleaned = raw
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/i, '');
   return cleaned.replace(/^(https?:\/\/)localhost(?=(?::\d+)?(?:\/|$))/i, '$1127.0.0.1');
 }
 
@@ -273,11 +320,15 @@ function parseConfig(env: Env): DeckNexusConfig {
   const authModeRaw = (pick(env, 'DECKNEXUS_AUTH_MODE') || 'ldap').trim().toLowerCase();
   const groupPolicyRaw = (pick(env, 'DECKNEXUS_GROUP_CREATION_POLICY') || 'admins').trim().toLowerCase();
   const tierRaw = (pick(env, 'DECKNEXUS_DEFAULT_TIER') || 'auto').trim();
-  const enums = EnvSchema.safeParse({ authMode: authModeRaw, groupCreationPolicy: groupPolicyRaw, defaultTier: tierRaw });
+  const enums = EnvSchema.safeParse({
+    authMode: authModeRaw,
+    groupCreationPolicy: groupPolicyRaw,
+    defaultTier: tierRaw,
+  });
   if (!enums.success) {
     throw new ConfigError(
       `Invalid enum config (authMode="${authModeRaw}", groupCreationPolicy="${groupPolicyRaw}", defaultTier="${tierRaw}"): ` +
-        enums.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+        enums.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
     );
   }
 
@@ -302,7 +353,11 @@ function parseConfig(env: Env): DeckNexusConfig {
   } catch {
     throw new ConfigError(`Invalid URL for DECKNEXUS_ELUVIX_API_URL: "${eluvixApiUrl}"`);
   }
-  const watchtalkTailnetWsUrl = parseUrl(env, 'DECKNEXUS_WATCHTALK_TAILNET_WS_URL', 'wss://watch.mesh.axonwall.local/ws');
+  const watchtalkTailnetWsUrl = parseUrl(
+    env,
+    'DECKNEXUS_WATCHTALK_TAILNET_WS_URL',
+    'wss://watch.mesh.axonwall.local/ws',
+  );
   const watchtalkWanWsUrl = parseUrl(env, 'DECKNEXUS_WATCHTALK_WAN_WS_URL', 'wss://watch.axonwall.local/ws');
   if (!allowInsecureUpstream) {
     assertSecureUrl(headscaleApiUrl, 'DECKNEXUS_HEADSCALE_API_URL');
@@ -327,36 +382,60 @@ function parseConfig(env: Env): DeckNexusConfig {
 
   let sessionTtlSeconds = parseIntStrict(env, 'DECKNEXUS_SESSION_TTL_SECONDS', 43200, 300, 31_536_000);
   if (sessionTtlSeconds > 86_400) {
-    warnOnce('session-ttl-cap', 'DECKNEXUS_SESSION_TTL_SECONDS capped at 86400 (24h)', { configured: sessionTtlSeconds });
+    warnOnce('session-ttl-cap', 'DECKNEXUS_SESSION_TTL_SECONDS capped at 86400 (24h)', {
+      configured: sessionTtlSeconds,
+    });
     sessionTtlSeconds = 86_400;
   }
   const sessionIdleSeconds = Math.min(
     parseIntStrict(env, 'DECKNEXUS_SESSION_IDLE_SECONDS', 3600, 60, 86_400),
-    sessionTtlSeconds
+    sessionTtlSeconds,
   );
 
   const groupRulesPath = (pick(env, 'DECKNEXUS_GROUP_RULES_PATH') || '/var/lib/decknexus/group-rules.json').trim();
   const stateDir = (pick(env, 'DECKNEXUS_STATE_DIR') || path.dirname(groupRulesPath)).trim();
-  const deviceStatePath = (pick(env, 'DECKNEXUS_DEVICE_STATE_PATH') || path.join(stateDir, 'device-quarantine.json')).trim();
-  const trustedProxies = (pick(env, 'DECKNEXUS_TRUSTED_PROXIES') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const deviceStatePath = (
+    pick(env, 'DECKNEXUS_DEVICE_STATE_PATH') || path.join(stateDir, 'device-quarantine.json')
+  ).trim();
+  const trustedProxies = (pick(env, 'DECKNEXUS_TRUSTED_PROXIES') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-
-  const magicDnsSuffix = (pick(env, 'DECKNEXUS_MAGICDNS_SUFFIX') || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
-  if (magicDnsSuffix && !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(magicDnsSuffix)) {
+  const magicDnsSuffix = (pick(env, 'DECKNEXUS_MAGICDNS_SUFFIX') || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, '');
+  if (
+    magicDnsSuffix &&
+    !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(
+      magicDnsSuffix,
+    )
+  ) {
     throw new ConfigError(`Invalid hostname for DECKNEXUS_MAGICDNS_SUFFIX: "${magicDnsSuffix}"`);
   }
-  const splitCsv = (key: string) => (pick(env, key) || '').split(',').map((v) => v.trim()).filter(Boolean);
+  const splitCsv = (key: string) =>
+    (pick(env, key) || '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
   const dnsNameservers = splitCsv('DECKNEXUS_DNS_NAMESERVERS');
   for (const ns of dnsNameservers) {
     const v4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(ns) && ns.split('.').every((o) => Number(o) <= 255);
     const v6 = /^[0-9a-fA-F:]+$/.test(ns) && ns.includes(':');
     if (!v4 && !v6) throw new ConfigError(`Invalid nameserver IP in DECKNEXUS_DNS_NAMESERVERS: "${ns}"`);
   }
-  const dnsSearchDomains = splitCsv('DECKNEXUS_DNS_SEARCH_DOMAINS').map((d) => d.toLowerCase().replace(/^\.+|\.+$/g, ''));
+  const dnsSearchDomains = splitCsv('DECKNEXUS_DNS_SEARCH_DOMAINS').map((d) =>
+    d.toLowerCase().replace(/^\.+|\.+$/g, ''),
+  );
   const webhookUrlRaw = (pick(env, 'DECKNEXUS_WEBHOOK_URL') || '').trim().replace(/\/+$/, '');
   if (webhookUrlRaw) {
     let parsedWebhook: URL;
-    try { parsedWebhook = new URL(webhookUrlRaw); } catch { throw new ConfigError(`Invalid URL for DECKNEXUS_WEBHOOK_URL: "${webhookUrlRaw}"`); }
+    try {
+      parsedWebhook = new URL(webhookUrlRaw);
+    } catch {
+      throw new ConfigError(`Invalid URL for DECKNEXUS_WEBHOOK_URL: "${webhookUrlRaw}"`);
+    }
     const loopback = LOOPBACK_HOSTS.has(parsedWebhook.hostname.toLowerCase());
     if (parsedWebhook.protocol !== 'https:' && !(parsedWebhook.protocol === 'http:' && loopback)) {
       throw new ConfigError('DECKNEXUS_WEBHOOK_URL must be https:// (http allowed only for loopback)');
@@ -432,7 +511,6 @@ function parseConfig(env: Env): DeckNexusConfig {
 
 /** Unauthenticated pre-login config: only what the login page needs (§4.6). */
 export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
-
   return {
     portalName: cfg.portalName,
     authMode: cfg.authMode,
@@ -445,7 +523,6 @@ export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
 
 /** Authenticated config (full feature surface, no secrets / internal URLs). */
 export function getAuthenticatedConfig(cfg: DeckNexusConfig = loadConfig()) {
-
   return {
     portalName: cfg.portalName,
     publicUrl: cfg.publicUrl,

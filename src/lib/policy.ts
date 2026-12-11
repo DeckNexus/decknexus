@@ -4,13 +4,13 @@ import net from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import { audit } from './audit';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { HeadscaleClient } from './headscale';
 import { isValidHeadscaleTag } from './ident';
 import type { LdapGroupRecord } from './ldap';
 import { logger } from './logger';
 import { incCounter } from './metrics';
-import { loadQuarantineMap, userReleaseTag, type QuarantineRecord } from './quarantine';
+import { loadQuarantineMap, type QuarantineRecord, userReleaseTag } from './quarantine';
 import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
 
 /**
@@ -54,10 +54,7 @@ export const GroupAccessRuleSchema = z.object({
     .array(z.string().refine(isValidDestination, 'Invalid destination CIDR, tag, or autogroup'))
     .min(1)
     .max(MAX_DESTINATIONS),
-  ports: z
-    .array(z.string().refine(isValidPortSpec, 'Invalid port or port range'))
-    .max(MAX_PORTS)
-    .default(['*']),
+  ports: z.array(z.string().refine(isValidPortSpec, 'Invalid port or port range')).max(MAX_PORTS).default(['*']),
   description: z.string().max(200).optional(),
 });
 export type GroupAccessRule = z.infer<typeof GroupAccessRuleSchema>;
@@ -89,9 +86,7 @@ export function withGroupRulesLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Fail-closed: ENOENT = no rules, corrupt throws StateLoadError. */
-export async function loadGroupAccessRules(
-  cfg: DeckNexusConfig = loadConfig()
-): Promise<GroupAccessRule[]> {
+export async function loadGroupAccessRules(cfg: DeckNexusConfig = loadConfig()): Promise<GroupAccessRule[]> {
   const data = await loadJsonState(cfg.groupRulesPath, GroupAccessRulesFileSchema, {
     version: 1 as const,
     rules: [],
@@ -101,7 +96,7 @@ export async function loadGroupAccessRules(
 
 export async function saveGroupAccessRules(
   rules: GroupAccessRule[],
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<void> {
   const validated = GroupAccessRulesFileSchema.parse({ version: 1, rules });
   await saveJsonState(cfg.groupRulesPath, validated);
@@ -120,7 +115,7 @@ export function compileHeadscaleAclPolicyWithWarnings(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
   adminGroups: string[] = ['decknexus-admins', 'axonwall-admin', 'axonwall-admins'],
-  quarantineRecords: QuarantineRecord[] = []
+  quarantineRecords: QuarantineRecord[] = [],
 ): { policy: CompiledHeadscalePolicy; warnings: string[] } {
   const warnings: string[] = [];
   const groups: Record<string, string[]> = {};
@@ -216,7 +211,7 @@ export function compileHeadscaleAclPolicy(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
   adminGroups: string[] = ['decknexus-admins', 'axonwall-admin', 'axonwall-admins'],
-  quarantineRecords: QuarantineRecord[] = []
+  quarantineRecords: QuarantineRecord[] = [],
 ): CompiledHeadscalePolicy {
   return compileHeadscaleAclPolicyWithWarnings(ldapGroups, rules, adminGroups, quarantineRecords).policy;
 }
@@ -297,8 +292,8 @@ const PolicyDirtySchema = z.object({
 });
 
 export async function markPolicyDirty(cfg: DeckNexusConfig, reason: string, hash?: string): Promise<void> {
-  await saveJsonState(cfg.policyDirtyPath, { since: new Date().toISOString(), reason, hash }).catch(
-    (err) => logger.error('failed to persist policy-dirty flag', { error: err })
+  await saveJsonState(cfg.policyDirtyPath, { since: new Date().toISOString(), reason, hash }).catch((err) =>
+    logger.error('failed to persist policy-dirty flag', { error: err }),
   );
   incCounter('decknexus_policy_sync_drift_total');
 }
@@ -308,7 +303,7 @@ export async function clearPolicyDirty(cfg: DeckNexusConfig): Promise<void> {
 }
 
 export async function readPolicyDirty(
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<{ since: string; reason: string; hash?: string } | null> {
   try {
     return await loadJsonState(cfg.policyDirtyPath, PolicyDirtySchema, null as never);
@@ -350,14 +345,14 @@ export async function syncPolicyToHeadscale(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
   cfg: DeckNexusConfig = loadConfig(),
-  opts: { actor?: string; force?: boolean; hsClient?: HeadscaleClient } = {}
+  opts: { actor?: string; force?: boolean; hsClient?: HeadscaleClient } = {},
 ): Promise<PolicySyncResult> {
   const quarantineMap = await loadQuarantineMap(cfg); // fail-closed (§4.2)
   const { policy: compiled, warnings } = compileHeadscaleAclPolicyWithWarnings(
     ldapGroups,
     rules,
     cfg.adminGroups,
-    Object.values(quarantineMap)
+    Object.values(quarantineMap),
   );
   for (const w of warnings) logger.warn('policy compile warning', { warning: w });
   const hash = policyHash(compiled);
@@ -376,7 +371,15 @@ export async function syncPolicyToHeadscale(
   if (!cfg.headscaleApiKey) {
     await writeLocal();
     logger.warn('policy sync disabled: no Headscale API key', { policySync: 'disabled', hash });
-    audit({ actor: opts.actor ?? 'system', action: 'policy.sync', outcome: 'denied', detail: { policySync: 'disabled', hash } }, cfg);
+    audit(
+      {
+        actor: opts.actor ?? 'system',
+        action: 'policy.sync',
+        outcome: 'denied',
+        detail: { policySync: 'disabled', hash },
+      },
+      cfg,
+    );
     return { compiled, hash, pushed: false, policySync: 'disabled', warnings };
   }
 
@@ -397,20 +400,25 @@ export async function syncPolicyToHeadscale(
       const droppedAdmin = adminKeys.filter((k) => k in current.groups && !(k in compiled.groups));
       const currentTotal = Object.keys(current.groups).length + current.acls.length;
       const compiledTotal = Object.keys(compiled.groups).length + compiled.acls.length;
-      const shrinkRefused =
-        currentTotal > 0 && compiledTotal < currentTotal * (1 - cfg.policyShrinkThreshold);
+      const shrinkRefused = currentTotal > 0 && compiledTotal < currentTotal * (1 - cfg.policyShrinkThreshold);
       if (droppedAdmin.length > 0 || shrinkRefused) {
         const reason =
           droppedAdmin.length > 0
             ? `compiled policy drops admin group(s): ${droppedAdmin.join(', ')}`
             : `compiled policy shrinks from ${currentTotal} to ${compiledTotal} entries (threshold ${cfg.policyShrinkThreshold})`;
         await markPolicyDirty(cfg, `guardrail refused push: ${reason}`, hash);
-        audit({ actor: opts.actor ?? 'system', action: 'policy.sync', outcome: 'denied', detail: { reason, hash } }, cfg);
-        throw new PolicySyncError(`Policy push refused by guardrail: ${reason}. Use force override if intended.`, compiled);
+        audit(
+          { actor: opts.actor ?? 'system', action: 'policy.sync', outcome: 'denied', detail: { reason, hash } },
+          cfg,
+        );
+        throw new PolicySyncError(
+          `Policy push refused by guardrail: ${reason}. Use force override if intended.`,
+          compiled,
+        );
       }
       if (diff.foreignSections.length > 0) {
         warnings.push(
-          `live policy has foreign sections (${diff.foreignSections.join(', ')}) that DeckNexus whole-policy ownership will remove`
+          `live policy has foreign sections (${diff.foreignSections.join(', ')}) that DeckNexus whole-policy ownership will remove`,
         );
       }
     }
@@ -426,7 +434,7 @@ export async function syncPolicyToHeadscale(
         action: 'policy.sync',
         detail: { hash, previousHash: current ? policyHash(current) : null, warnings },
       },
-      cfg
+      cfg,
     );
     return { compiled, hash, pushed: true, policySync: 'ok', warnings, diff };
   } catch (err) {
@@ -444,14 +452,14 @@ export async function policyDiffForCurrentState(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
   cfg: DeckNexusConfig = loadConfig(),
-  hsClient?: HeadscaleClient
+  hsClient?: HeadscaleClient,
 ): Promise<{ compiled: CompiledHeadscalePolicy; hash: string; warnings: string[]; diff: PolicyDiff; dirty: unknown }> {
   const quarantineMap = await loadQuarantineMap(cfg);
   const { policy: compiled, warnings } = compileHeadscaleAclPolicyWithWarnings(
     ldapGroups,
     rules,
     cfg.adminGroups,
-    Object.values(quarantineMap)
+    Object.values(quarantineMap),
   );
   let currentRaw = '';
   if (cfg.headscaleApiKey) {
@@ -497,14 +505,14 @@ export function evaluateUserNetworkAccess(
   userGroups: string[],
   isAdmin: boolean,
   rules: GroupAccessRule[],
-  advertisedPrefixes: Array<{ prefix: string; nodeName: string; enabled: boolean }>
+  advertisedPrefixes: Array<{ prefix: string; nodeName: string; enabled: boolean }>,
 ) {
   const userGroupSet = new Set(userGroups.map((g) => g.toLowerCase()));
   return advertisedPrefixes.map((route) => {
     const matchingRules = rules.filter(
       (r) =>
         userGroupSet.has(r.groupCn.toLowerCase()) &&
-        (r.destinations.includes('*') || r.destinations.includes(route.prefix))
+        (r.destinations.includes('*') || r.destinations.includes(route.prefix)),
     );
     const granted = isAdmin || matchingRules.length > 0;
     return {

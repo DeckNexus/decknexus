@@ -1,8 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
 import {
   Activity,
   Cpu,
@@ -19,6 +16,9 @@ import {
   Users,
   Watch,
 } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import type { SessionUser } from '@/lib/session';
 import { ConfirmProvider, ToastProvider } from './ui';
 
@@ -51,12 +51,12 @@ function DegradedBanner() {
           if (!res.ok && res.status !== 503) continue;
           const d = await res.json().catch(() => null);
           if (!d || cancelled) return;
-          const checks = (d.checks || d.dependencies || {}) as Record<
-            string,
-            { ok?: boolean; status?: string }
-          >;
+          const checks = (d.checks || d.dependencies || {}) as Record<string, { ok?: boolean; status?: string }>;
           const down = Object.entries(checks)
-            .filter(([, v]) => v && (v.ok === false || v.status === 'down' || v.status === 'error' || v.status === 'degraded'))
+            .filter(
+              ([, v]) =>
+                v && (v.ok === false || v.status === 'down' || v.status === 'error' || v.status === 'degraded'),
+            )
             .map(([k]) => k);
           if (down.length === 0 && (d.status === 'degraded' || d.ok === false)) down.push('a dependency');
           setDegraded(down);

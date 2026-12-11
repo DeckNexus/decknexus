@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { z } from 'zod';
-import { isStateLoadError } from './state-file';
 import { UpstreamError } from './http';
 import { logger, requestIdFrom } from './logger';
+import { isStateLoadError } from './state-file';
 
 /**
  * Shared API-route helpers (WS1 §4.6): capped strict JSON body parsing,
@@ -19,17 +19,12 @@ export function jsonError(
   error: string,
   status: number,
   extra: Record<string, unknown> = {},
-  extraHeaders: Record<string, string> = {}
+  extraHeaders: Record<string, string> = {},
 ): NextResponse {
-  return NextResponse.json(
-    { error, ...extra },
-    { status, headers: { ...NO_STORE, ...extraHeaders } }
-  );
+  return NextResponse.json({ error, ...extra }, { status, headers: { ...NO_STORE, ...extraHeaders } });
 }
 
-export type ParseBodyResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; response: NextResponse };
+export type ParseBodyResult<T> = { ok: true; data: T } | { ok: false; response: NextResponse };
 
 /**
  * Parse a JSON request body with a byte cap and a (strict) zod schema.
@@ -38,7 +33,7 @@ export type ParseBodyResult<T> =
 export async function parseJsonBody<S extends z.ZodTypeAny>(
   req: Request,
   schema: S,
-  opts: { maxBytes?: number; allowEmpty?: boolean; invalidMessage?: string } = {}
+  opts: { maxBytes?: number; allowEmpty?: boolean; invalidMessage?: string } = {},
 ): Promise<ParseBodyResult<z.output<S>>> {
   const maxBytes = opts.maxBytes ?? 16_384;
   const declared = Number(req.headers.get('content-length') || '0');
@@ -71,10 +66,7 @@ export async function parseJsonBody<S extends z.ZodTypeAny>(
   if (!parsed.success) {
     return {
       ok: false,
-      response: jsonError(
-        opts.invalidMessage || parsed.error.issues[0]?.message || 'Invalid request body',
-        400
-      ),
+      response: jsonError(opts.invalidMessage || parsed.error.issues[0]?.message || 'Invalid request body', 400),
     };
   }
   return { ok: true, data: parsed.data };
@@ -88,16 +80,15 @@ export async function parseJsonBody<S extends z.ZodTypeAny>(
 export function errorResponse(
   err: unknown,
   fallback: string,
-  opts: { status?: number; req?: Request; allowSafeValidation?: boolean } = {}
+  opts: { status?: number; req?: Request; allowSafeValidation?: boolean } = {},
 ): NextResponse {
   const requestId = opts.req ? requestIdFrom(opts.req) : undefined;
   logger.error(fallback, { requestId, error: err });
   if (isStateLoadError(err)) {
-    return jsonError(
-      'DeckNexus state is degraded; refusing to proceed. Contact an administrator.',
-      503,
-      { code: 'state_degraded', ...(requestId ? { requestId } : {}) }
-    );
+    return jsonError('DeckNexus state is degraded; refusing to proceed. Contact an administrator.', 503, {
+      code: 'state_degraded',
+      ...(requestId ? { requestId } : {}),
+    });
   }
   if (err instanceof UpstreamError) {
     return jsonError(fallback, 502, {

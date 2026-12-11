@@ -4,12 +4,7 @@ import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
-import {
-  buildSessionCookieOptions,
-  getSessionUser,
-  revokeAllUserSessions,
-  signSessionToken,
-} from '@/lib/session';
+import { buildSessionCookieOptions, getSessionUser, revokeAllUserSessions, signSessionToken } from '@/lib/session';
 
 const PasswordChangeSchema = z
   .object({
@@ -38,14 +33,19 @@ export async function POST(req: Request) {
   const limitKey = `pw:${ip}:${user.username.toLowerCase()}`;
   const res = credentialMutationLimiter.reserve(limitKey);
   if (!res.allowed) {
-    return jsonError('Too many credential update attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(res.retryAfterSeconds) });
+    return jsonError(
+      'Too many credential update attempts. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(res.retryAfterSeconds) },
+    );
   }
 
   try {
     await new LdapDirectoryClient(cfg).changeUserPassword(
       user.username,
       parsed.data.currentPassword,
-      parsed.data.newPassword
+      parsed.data.newPassword,
     );
     credentialMutationLimiter.reset(limitKey);
     revokeAllUserSessions(user.username, cfg);

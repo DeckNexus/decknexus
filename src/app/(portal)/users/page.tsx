@@ -1,24 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, CheckCircle2, KeyRound, RefreshCw, Search, UserPlus, Users as UsersIcon } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
+  apiFetch,
   Badge,
+  btnGhost,
+  btnPrimary,
+  btnSmall,
   CopyButton,
   EmptyState,
   ErrorBanner,
   Field,
-  PageHeader,
-  SkeletonRows,
-  apiFetch,
-  btnGhost,
-  btnPrimary,
-  btnSmall,
   formatDate,
   inputCls,
+  PageHeader,
   panelCls,
   relativeTime,
+  SkeletonRows,
   useConfirm,
   useToast,
 } from '@/components/ui';
@@ -61,11 +61,7 @@ function normalizeUsers(v: unknown): PortalUser[] {
         displayName: str(r.displayName ?? r.display_name) || username,
         groups: Array.isArray(r.groups) ? r.groups.map(str).filter(Boolean) : [],
         deviceCount:
-          typeof r.deviceCount === 'number'
-            ? r.deviceCount
-            : typeof r.devices === 'number'
-              ? r.devices
-              : null,
+          typeof r.deviceCount === 'number' ? r.deviceCount : typeof r.devices === 'number' ? r.devices : null,
         lastSeen: str(r.lastSeen ?? r.last_seen ?? r.lastSeenAt),
         disabled: r.disabled === true || r.enabled === false,
       };
@@ -205,8 +201,8 @@ export default function UsersPage() {
           </button>
         }
       >
-        Directory accounts, their groups and devices. Invite new people by link, disable accounts,
-        or issue a password reset.
+        Directory accounts, their groups and devices. Invite new people by link, disable accounts, or issue a password
+        reset.
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
@@ -233,8 +229,8 @@ export default function UsersPage() {
               Invite by link
             </h2>
             <p className="mt-1 text-sm text-slate-300">
-              Create a single-use invite link for a new username. It is delivered via the
-              configured webhook (if any) and shown here once to share directly.
+              Create a single-use invite link for a new username. It is delivered via the configured webhook (if any)
+              and shown here once to share directly.
             </p>
             <form onSubmit={invite} className="mt-4 flex flex-wrap items-end gap-3">
               <div className="min-w-48 flex-1">
@@ -317,12 +313,24 @@ export default function UsersPage() {
                   <caption className="sr-only">Portal user accounts</caption>
                   <thead>
                     <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
-                      <th scope="col" className="py-2 pr-4">User</th>
-                      <th scope="col" className="py-2 pr-4">Groups</th>
-                      <th scope="col" className="py-2 pr-4">Devices</th>
-                      <th scope="col" className="py-2 pr-4">Last seen</th>
-                      <th scope="col" className="py-2 pr-4">Status</th>
-                      <th scope="col" className="py-2 text-right">Actions</th>
+                      <th scope="col" className="py-2 pr-4">
+                        User
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Groups
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Devices
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Last seen
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Status
+                      </th>
+                      <th scope="col" className="py-2 text-right">
+                        Actions
+                      </th>
                     </tr>
                   </thead>
                   <tbody>

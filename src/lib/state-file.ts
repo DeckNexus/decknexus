@@ -18,7 +18,7 @@ export class StateLoadError extends Error {
     super(
       `DeckNexus state file is unreadable or corrupt: ${statePath} (${
         cause instanceof Error ? cause.message : String(cause)
-      }). Refusing to proceed from degraded state; inspect or repair the file.`
+      }). Refusing to proceed from degraded state; inspect or repair the file.`,
     );
     this.name = 'StateLoadError';
     this.statePath = statePath;
@@ -30,15 +30,13 @@ export function isStateLoadError(err: unknown): err is StateLoadError {
 }
 
 function isEnoent(err: unknown): boolean {
-  return Boolean(
-    err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT'
-  );
+  return Boolean(err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT');
 }
 
 export async function loadJsonState<S extends z.ZodTypeAny>(
   statePath: string,
   schema: S,
-  emptyValue: z.output<S>
+  emptyValue: z.output<S>,
 ): Promise<z.output<S>> {
   let raw: string;
   try {
@@ -69,7 +67,7 @@ export function withKeyedLock<T>(key: string, fn: () => Promise<T>): Promise<T> 
   const next = prev.then(fn, fn);
   locks.set(
     key,
-    next.catch(() => undefined)
+    next.catch(() => undefined),
   );
   return next;
 }

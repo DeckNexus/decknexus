@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
+import { decodeProtectedHeader, jwtVerify, SignJWT } from 'jose';
 import { cookies } from 'next/headers';
-import { SignJWT, jwtVerify, decodeProtectedHeader } from 'jose';
 import { z } from 'zod';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { LdapDirectoryClient } from './ldap';
 import { logger } from './logger';
 import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
@@ -86,8 +86,8 @@ function persistRevocations(cfg: DeckNexusConfig): void {
     jtis: Object.fromEntries(revokedJtis.entries()),
     userCutoffs: Object.fromEntries(userRevokedBeforeMs.entries()),
   };
-  void withKeyedLock('session-revocations', () => saveJsonState(cfg.revocationStatePath, snapshot)).catch(
-    (err) => logger.error('failed to persist session revocations', { error: err })
+  void withKeyedLock('session-revocations', () => saveJsonState(cfg.revocationStatePath, snapshot)).catch((err) =>
+    logger.error('failed to persist session revocations', { error: err }),
   );
 }
 
@@ -149,7 +149,7 @@ export function revokeAllUserSessions(username: string, cfg: DeckNexusConfig = l
 export async function signSessionToken(
   user: SessionUser,
   cfg: DeckNexusConfig = loadConfig(),
-  opts: { authTime?: number; lastActivity?: number } = {}
+  opts: { authTime?: number; lastActivity?: number } = {},
 ): Promise<string> {
   await ensureRevocationsLoaded(cfg);
   const [primary] = secretKeys(cfg);
@@ -211,7 +211,7 @@ async function verifyWithKeys(token: string, cfg: DeckNexusConfig) {
 
 export async function verifySessionToken(
   token: string,
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<SessionUser | null> {
   if (!token) return null;
   await ensureRevocationsLoaded(cfg);
@@ -232,9 +232,7 @@ export async function verifySessionToken(
     return null;
   }
 
-  const groups = Array.isArray(payload.groups)
-    ? payload.groups.filter((g): g is string => typeof g === 'string')
-    : [];
+  const groups = Array.isArray(payload.groups) ? payload.groups.filter((g): g is string => typeof g === 'string') : [];
   return {
     username: payload.username,
     displayName: typeof payload.displayName === 'string' ? payload.displayName : payload.username,
@@ -254,10 +252,7 @@ export function hasFreshAuth(user: SessionUser, cfg: DeckNexusConfig = loadConfi
   return Date.now() - user.authTime <= cfg.stepUpMaxAgeSeconds * 1000;
 }
 
-export async function revokeSessionToken(
-  token: string,
-  cfg: DeckNexusConfig = loadConfig()
-): Promise<void> {
+export async function revokeSessionToken(token: string, cfg: DeckNexusConfig = loadConfig()): Promise<void> {
   if (!token) return;
   await ensureRevocationsLoaded(cfg);
   const verified = await verifyWithKeys(token, cfg);
@@ -280,12 +275,16 @@ export function sessionCookieName(cfg: DeckNexusConfig = loadConfig()): string {
 
 export async function readSessionTokenFromCookies(cfg: DeckNexusConfig = loadConfig()): Promise<string | undefined> {
   const store = await cookies();
-  return store.get(sessionCookieName(cfg))?.value || store.get(SESSION_COOKIE_NAME)?.value || store.get(SESSION_COOKIE_NAME_HOST)?.value;
+  return (
+    store.get(sessionCookieName(cfg))?.value ||
+    store.get(SESSION_COOKIE_NAME)?.value ||
+    store.get(SESSION_COOKIE_NAME_HOST)?.value
+  );
 }
 
 export async function getSessionUser(
   cfg: DeckNexusConfig = loadConfig(),
-  opts: { requireFreshLdap?: boolean } = {}
+  opts: { requireFreshLdap?: boolean } = {},
 ): Promise<SessionUser | null> {
   const token = await readSessionTokenFromCookies(cfg);
   if (!token) return null;
@@ -357,16 +356,19 @@ export interface CurrentSessionInfo {
  * session honestly rather than inventing entries. Revoke-all works via
  * the persisted user-wide cutoff (revokeAllUserSessions).
  */
-export async function describeCurrentSession(
-  cfg: DeckNexusConfig = loadConfig()
-): Promise<CurrentSessionInfo | null> {
+export async function describeCurrentSession(cfg: DeckNexusConfig = loadConfig()): Promise<CurrentSessionInfo | null> {
   const token = await readSessionTokenFromCookies(cfg);
   if (!token) return null;
   const user = await verifySessionToken(token, cfg);
   if (!user) return null;
   const verified = await verifyWithKeys(token, cfg);
   const payload = verified?.payload ?? {};
-  const iatMs = typeof payload.iatMs === 'number' ? payload.iatMs : typeof payload.iat === 'number' ? payload.iat * 1000 : undefined;
+  const iatMs =
+    typeof payload.iatMs === 'number'
+      ? payload.iatMs
+      : typeof payload.iat === 'number'
+        ? payload.iat * 1000
+        : undefined;
   return {
     id: typeof payload.jti === 'string' ? payload.jti : 'current',
     username: user.username,

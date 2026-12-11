@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, ShieldAlert, Terminal } from 'lucide-react';
-import { Field, btnPrimary, inputCls } from '@/components/ui';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { btnPrimary, Field, inputCls } from '@/components/ui';
 
 interface PublicConfig {
   portalName?: string;
@@ -164,17 +164,13 @@ export default function LoginPage() {
     if (!identifier) return;
     setLoading(true);
     try {
-      const body: Record<string, string> = identifier.includes('@')
-        ? { email: identifier }
-        : { username: identifier };
+      const body: Record<string, string> = identifier.includes('@') ? { email: identifier } : { username: identifier };
       const { res, data } = await postJson('/api/auth/password-reset', body);
       if (!res.ok) {
         setError(serverMessage(data, 'Password reset request failed'));
         return;
       }
-      setNotice(
-        serverMessage(data, 'If an account matches, password-reset instructions have been sent.'),
-      );
+      setNotice(serverMessage(data, 'If an account matches, password-reset instructions have been sent.'));
     } catch {
       setError('Network error contacting DeckNexus');
     } finally {
@@ -236,7 +232,11 @@ export default function LoginPage() {
         </div>
 
         {(allowSignup || allowReset) && (
-          <div role="tablist" aria-label="Account access" className="flex rounded-lg border border-slate-700 bg-slate-950/80 p-1">
+          <div
+            role="tablist"
+            aria-label="Account access"
+            className="flex rounded-lg border border-slate-700 bg-slate-950/80 p-1"
+          >
             {tabs
               .filter((t) => t.show)
               .map((t) => (
@@ -247,9 +247,7 @@ export default function LoginPage() {
                   aria-selected={mode === t.id}
                   onClick={() => switchMode(t.id)}
                   className={`min-h-11 flex-1 rounded-md px-2 font-mono text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300 ${
-                    mode === t.id
-                      ? 'bg-cyan-500 text-slate-950'
-                      : 'text-slate-300 hover:text-cyan-300'
+                    mode === t.id ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-cyan-300'
                   }`}
                 >
                   {t.label}
@@ -259,20 +257,29 @@ export default function LoginPage() {
         )}
 
         {inviteToken && mode === 'signup' && (
-          <p role="status" className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/40 text-xs font-mono text-cyan-200">
+          <p
+            role="status"
+            className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/40 text-xs font-mono text-cyan-200"
+          >
             You have been invited — create your account to join the mesh.
           </p>
         )}
 
         {error && (
-          <div role="alert" className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-200"
+          >
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" aria-hidden />
             <span>{error}</span>
           </div>
         )}
 
         {notice && (
-          <div role="status" className="flex items-start gap-2.5 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-xs text-emerald-200">
+          <div
+            role="status"
+            className="flex items-start gap-2.5 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-xs text-emerald-200"
+          >
             <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-400" aria-hidden />
             <span>{notice}</span>
           </div>
@@ -286,7 +293,6 @@ export default function LoginPage() {
                 type="text"
                 required
                 autoComplete="username"
-                autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="operator"
@@ -294,7 +300,11 @@ export default function LoginPage() {
               />
             </Field>
             {secretField('login-password', 'Password', 'current-password', secret, setSecret)}
-            <button type="submit" disabled={loading} className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}>
+            <button
+              type="submit"
+              disabled={loading}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+            >
               {loading ? 'Authenticating…' : 'Jack In'}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
@@ -309,7 +319,6 @@ export default function LoginPage() {
                 type="text"
                 required
                 autoComplete="username"
-                autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="operator"
@@ -340,7 +349,11 @@ export default function LoginPage() {
                 className={inputCls}
               />
             </Field>
-            <button type="submit" disabled={loading} className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}>
+            <button
+              type="submit"
+              disabled={loading}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+            >
               {loading ? 'Creating account…' : 'Create account'}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
@@ -350,8 +363,7 @@ export default function LoginPage() {
         {mode === 'reset' && (
           <form onSubmit={onReset} aria-busy={loading} className="space-y-4">
             <p className="text-sm text-slate-300">
-              Enter your username or email and we will send password-reset instructions if an
-              account matches.
+              Enter your username or email and we will send password-reset instructions if an account matches.
             </p>
             <Field id="reset-identifier" label="Username or email">
               <input
@@ -359,14 +371,17 @@ export default function LoginPage() {
                 type="text"
                 required
                 autoComplete="username"
-                autoFocus
                 value={resetId}
                 onChange={(e) => setResetId(e.target.value)}
                 placeholder="operator or person@example.com"
                 className={inputCls}
               />
             </Field>
-            <button type="submit" disabled={loading} className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}>
+            <button
+              type="submit"
+              disabled={loading}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+            >
               {loading ? 'Sending…' : 'Send reset instructions'}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>

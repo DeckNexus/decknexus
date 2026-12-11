@@ -21,7 +21,12 @@ export async function POST(req: Request) {
   const limitKey = `stepup:${ip}:${user.username.toLowerCase()}`;
   const res = credentialMutationLimiter.reserve(limitKey);
   if (!res.allowed) {
-    return jsonError('Too many attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(res.retryAfterSeconds) });
+    return jsonError(
+      'Too many attempts. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(res.retryAfterSeconds) },
+    );
   }
 
   let ok = false;

@@ -1,5 +1,5 @@
 import { jsonOk } from '@/lib/api';
-import { loadConfig, type DeckNexusConfig } from '@/lib/config';
+import { type DeckNexusConfig, loadConfig } from '@/lib/config';
 import { EluvixAdminClient } from '@/lib/eluvix';
 import { HeadscaleClient } from '@/lib/headscale';
 import { LdapDirectoryClient } from '@/lib/ldap';
@@ -21,10 +21,7 @@ let cache: { expiresAt: number; body: Record<string, unknown>; status: number } 
 async function probe(fn: () => Promise<void>): Promise<DepResult> {
   const started = Date.now();
   try {
-    await Promise.race([
-      fn(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('probe timeout')), 3000)),
-    ]);
+    await Promise.race([fn(), new Promise((_, reject) => setTimeout(() => reject(new Error('probe timeout')), 3000))]);
     return { status: 'ok', latencyMs: Date.now() - started };
   } catch (err) {
     return {
@@ -62,8 +59,7 @@ async function buildReadiness(cfg: DeckNexusConfig): Promise<{ body: Record<stri
     : { status: 'disabled' };
 
   const dirty = await readPolicyDirty(cfg);
-  const requiredOk =
-    deps.headscale.status !== 'degraded' && deps.ldap.status !== 'degraded' && !dirty;
+  const requiredOk = deps.headscale.status !== 'degraded' && deps.ldap.status !== 'degraded' && !dirty;
   const body: Record<string, unknown> = {
     status: requiredOk ? 'ready' : 'degraded',
     service: 'decknexus',
@@ -84,7 +80,7 @@ export async function GET() {
   } catch (err) {
     return jsonOk(
       { status: 'degraded', service: 'decknexus', error: 'configuration invalid', timestamp: new Date().toISOString() },
-      503
+      503,
     );
   }
   const now = Date.now();
@@ -105,6 +101,6 @@ export async function GET() {
       dependencies: Object.fromEntries(Object.entries(deps).map(([k, v]) => [k, { status: v.status }])),
       timestamp: cache.body.timestamp,
     },
-    cache.status
+    cache.status,
   );
 }

@@ -65,7 +65,13 @@ export async function POST(req: Request, context: { params: Promise<{ username: 
 
     if (action === 'reset-password') {
       const issued = await issueToken(
-        { purpose: 'password-reset', username, email: profile.email, createdBy: user.username, ttlMinutes: cfg.passwordResetTtlMinutes },
+        {
+          purpose: 'password-reset',
+          username,
+          email: profile.email,
+          createdBy: user.username,
+          ttlMinutes: cfg.passwordResetTtlMinutes,
+        },
         cfg,
       );
       const resetUrl = `${cfg.publicUrl}/password-reset?token=${encodeURIComponent(issued.token)}`;
@@ -79,7 +85,13 @@ export async function POST(req: Request, context: { params: Promise<{ username: 
       });
       revokeAllUserSessions(username, cfg);
       auditEvent(
-        { actor: user.username, action: 'user.reset_password', target: username, sourceIp: ip, detail: { webhookDelivered: delivery.delivered } },
+        {
+          actor: user.username,
+          action: 'user.reset_password',
+          target: username,
+          sourceIp: ip,
+          detail: { webhookDelivered: delivery.delivered },
+        },
         cfg,
       );
       return NextResponse.json(
@@ -106,9 +118,7 @@ export async function POST(req: Request, context: { params: Promise<{ username: 
         ok: true,
         username,
         disabled,
-        message: disabled
-          ? `Disabled ${username}; existing sessions revoked.`
-          : `Enabled ${username}.`,
+        message: disabled ? `Disabled ${username}; existing sessions revoked.` : `Enabled ${username}.`,
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

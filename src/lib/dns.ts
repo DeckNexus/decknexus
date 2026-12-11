@@ -42,10 +42,11 @@ function parseList(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
-export function loadDnsConfig(
-  env: Record<string, string | undefined> = process.env
-): DnsConfig {
-  const suffixRaw = (env.DECKNEXUS_MAGICDNS_SUFFIX || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+export function loadDnsConfig(env: Record<string, string | undefined> = process.env): DnsConfig {
+  const suffixRaw = (env.DECKNEXUS_MAGICDNS_SUFFIX || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, '');
   const magicDnsSuffix = suffixRaw && HOSTNAME_RE.test(suffixRaw) ? suffixRaw : null;
 
   const nameservers = parseList(env.DECKNEXUS_DNS_NAMESERVERS).filter(isValidIp);
@@ -57,7 +58,11 @@ export function loadDnsConfig(
   for (const part of (env.DECKNEXUS_DNS_SPLIT || '').split(';')) {
     const eq = part.indexOf('=');
     if (eq <= 0) continue;
-    const domain = part.slice(0, eq).trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+    const domain = part
+      .slice(0, eq)
+      .trim()
+      .toLowerCase()
+      .replace(/^\.+|\.+$/g, '');
     if (!HOSTNAME_RE.test(domain)) continue;
     const servers = parseList(part.slice(eq + 1)).filter(isValidIp);
     if (servers.length > 0) splitDns.push({ domain, nameservers: servers });
@@ -68,9 +73,7 @@ export function loadDnsConfig(
     nameservers,
     splitDns,
     searchDomains,
-    configured: Boolean(
-      magicDnsSuffix || nameservers.length || splitDns.length || searchDomains.length
-    ),
+    configured: Boolean(magicDnsSuffix || nameservers.length || splitDns.length || searchDomains.length),
   };
 }
 

@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Terminal } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Terminal } from 'lucide-react';
-import { Field, btnPrimary, inputCls } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { btnPrimary, Field, inputCls } from '@/components/ui';
 
 /** Invite accept page: target of inviteUrl (/invite?token=…). */
 export default function InvitePage() {
@@ -73,7 +73,10 @@ export default function InvitePage() {
           </p>
         </div>
         {error && (
-          <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          <p
+            role="alert"
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
+          >
             {error}
           </p>
         )}

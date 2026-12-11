@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { loadConfig } from '@/lib/config';
 import { dnsClientSnippets, loadDnsConfigFromCfg, magicDnsName } from '@/lib/dns';
 import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
-import { summarizeExitNodes, parseNodeRoutes, HeadscaleRoutesClient } from '@/lib/routes';
+import { HeadscaleRoutesClient, parseNodeRoutes, summarizeExitNodes } from '@/lib/routes';
 import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
@@ -13,8 +13,20 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const dns = loadDnsConfigFromCfg(cfg);
-  let devices: Array<{ id: string; name: string; magicDnsName: string | null; ipAddresses: string[]; online: boolean }> = [];
-  let exitNodes: Array<{ nodeId: string; nodeName: string; magicDnsName: string | null; online: boolean; command: string }> = [];
+  let devices: Array<{
+    id: string;
+    name: string;
+    magicDnsName: string | null;
+    ipAddresses: string[];
+    online: boolean;
+  }> = [];
+  let exitNodes: Array<{
+    nodeId: string;
+    nodeName: string;
+    magicDnsName: string | null;
+    online: boolean;
+    command: string;
+  }> = [];
   let degraded: string[] = [];
 
   if (cfg.headscaleApiKey) {
@@ -52,6 +64,6 @@ export async function GET() {
 
   return NextResponse.json(
     { dns, devices, exitNodes, snippets: dnsClientSnippets(dns), degraded },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: { 'Cache-Control': 'no-store' } },
   );
 }

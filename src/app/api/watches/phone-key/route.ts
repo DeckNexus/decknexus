@@ -19,7 +19,12 @@ export async function POST(req: Request) {
   const ip = extractClientIp(req, cfg.trustedProxies);
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
 
   try {
@@ -38,10 +43,20 @@ export async function POST(req: Request) {
     if ('gate' in result && result.gate) return jsonError(result.gate.error, result.gate.status);
     const key = result.key!;
     const command = `tailscale up --login-server ${cfg.headscalePublicUrl} --authkey ${key.key}`;
-    auditFromRequest(req, ip, { actor: user.username, action: 'preauth.mint', target: key.id, detail: { phoneKey: true } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'preauth.mint', target: key.id, detail: { phoneKey: true } },
+      cfg,
+    );
     return jsonOk({ key, command, loginServer: cfg.headscalePublicUrl }, 201);
   } catch (err) {
-    auditFromRequest(req, ip, { actor: user.username, action: 'preauth.mint', outcome: 'failure', detail: { phoneKey: true } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'preauth.mint', outcome: 'failure', detail: { phoneKey: true } },
+      cfg,
+    );
     return errorResponse(err, 'Failed to mint Headscale key', { status: 502, req });
   }
 }

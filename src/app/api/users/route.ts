@@ -22,9 +22,6 @@ export async function GET(req: Request) {
     });
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Failed to list users') },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: sanitizePublicError(err, 'Failed to list users') }, { status: 502 });
   }
 }

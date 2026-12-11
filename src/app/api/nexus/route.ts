@@ -22,7 +22,7 @@ export async function GET() {
       user.groups,
       user.isAdmin,
       rules,
-      routes.map((r) => ({ prefix: r.prefix, nodeName: r.nodeName, enabled: r.enabled }))
+      routes.map((r) => ({ prefix: r.prefix, nodeName: r.nodeName, enabled: r.enabled })),
     );
     // Restricted networks are visible (name/prefix) so users can discover
     // what to request; rule details stay admin/member-scoped (§6.5).

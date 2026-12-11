@@ -13,7 +13,7 @@ import { loadGroupAccessRules, PolicySyncError, syncPolicyToHeadscale } from './
 export async function syncAfterMutation(
   cfg: DeckNexusConfig,
   actor: string,
-  opts: { force?: boolean } = {}
+  opts: { force?: boolean } = {},
 ): Promise<{ errorResponse: NextResponse | null; policySync: string; warnings: string[] }> {
   try {
     const ldap = new LdapDirectoryClient(cfg);
@@ -29,7 +29,7 @@ export async function syncAfterMutation(
         errorResponse: jsonError(
           'Directory change was applied, but Headscale policy sync failed. Access changes may not take effect until sync succeeds (reconciler will retry).',
           502,
-          { code: 'policy_sync_failed', policyDirty: true, ldapChangeApplied: true }
+          { code: 'policy_sync_failed', policyDirty: true, ldapChangeApplied: true },
         ),
         policySync: 'failed',
         warnings: [],

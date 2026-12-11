@@ -1,12 +1,10 @@
 {
   // Biome is the lint/format tool (Improvements Plan I, Q7).
-  // Scope note: lint/format scripts currently cover scripts/, plugins/,
-  // site/ and root configs. src/** is intentionally not reformatted yet
-  // (parallel work); widen the script globs once that lands.
+  // Scope: whole repo incl. src/** (widened at integration).
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!src/**", "!catalog.json", "!catalog.schema.json", "!pnpm-lock.yaml", "!docs/**"]
+    "includes": ["**", "!catalog.json", "!catalog.schema.json", "!pnpm-lock.yaml", "!docs/**"]
   },
   "formatter": {
     "enabled": true,

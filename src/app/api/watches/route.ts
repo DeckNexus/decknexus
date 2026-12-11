@@ -3,9 +3,9 @@ import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { ELUVIX_TIERS, loadConfig } from '@/lib/config';
 import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
+import { detectNewWatchDevices } from '@/lib/notifications';
 import { provisionWatchPairingForUser } from '@/lib/orchestrator';
 import { effectiveNodeOwner, isNodeQuarantined, loadQuarantineMap } from '@/lib/quarantine';
-import { detectNewWatchDevices } from '@/lib/notifications';
 import { extractClientIp, mutationLimiter, pairingLimiter, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { publicWatchTalkTenant, sanitizeWatchUserId, WatchTalkAdminClient } from '@/lib/watchtalk';
@@ -42,7 +42,11 @@ export async function GET() {
       if (tenant) {
         // Pairing completion detection: newly appeared devices fire
         // watch.pairing_complete (baseline on first observation).
-        void detectNewWatchDevices(cfg, user.username, tenant.devices.map((d) => d.device_id)).catch(() => undefined);
+        void detectNewWatchDevices(
+          cfg,
+          user.username,
+          tenant.devices.map((d) => d.device_id),
+        ).catch(() => undefined);
       }
     } catch (err) {
       watchtalkError = sanitizePublicError(err, 'WatchTalk unavailable');
@@ -55,10 +59,7 @@ export async function GET() {
   const degraded: string[] = [];
   if (cfg.headscaleApiKey) {
     try {
-      const [allNodes, qMap] = await Promise.all([
-        new HeadscaleClient(cfg).listNodes(),
-        loadQuarantineMap(cfg),
-      ]);
+      const [allNodes, qMap] = await Promise.all([new HeadscaleClient(cfg).listNodes(), loadQuarantineMap(cfg)]);
       const ownerKey = sanitizeHeadscaleUsername(user.username);
       phoneNodes = allNodes.filter((n) => effectiveNodeOwner(n, qMap[n.id]) === ownerKey);
     } catch {
@@ -90,11 +91,21 @@ export async function POST(req: Request) {
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
   const quota = pairingLimiter.reserve(`pairing:${user.username.toLowerCase()}`);
   if (!quota.allowed) {
-    return jsonError('Pairing quota reached. Please wait before minting more codes.', 429, {}, { 'Retry-After': String(quota.retryAfterSeconds) });
+    return jsonError(
+      'Pairing quota reached. Please wait before minting more codes.',
+      429,
+      {},
+      { 'Retry-After': String(quota.retryAfterSeconds) },
+    );
   }
 
   if (!user.isAdmin) {
@@ -103,12 +114,12 @@ export async function POST(req: Request) {
       const qMap = await loadQuarantineMap(cfg);
       const ownerKey = sanitizeHeadscaleUsername(user.username);
       let hasQuarantined = Object.values(qMap).some(
-        (r) => r.originalOwner.toLowerCase() === ownerKey && (r.status === 'quarantined' || r.status === 'blocked')
+        (r) => r.originalOwner.toLowerCase() === ownerKey && (r.status === 'quarantined' || r.status === 'blocked'),
       );
       if (!hasQuarantined && cfg.headscaleApiKey) {
         const allNodes = await new HeadscaleClient(cfg).listNodes();
         hasQuarantined = allNodes.some(
-          (n) => effectiveNodeOwner(n, qMap[n.id]) === ownerKey && isNodeQuarantined(n, qMap[n.id])
+          (n) => effectiveNodeOwner(n, qMap[n.id]) === ownerKey && isNodeQuarantined(n, qMap[n.id]),
         );
       }
       if (hasQuarantined) {
@@ -121,7 +132,12 @@ export async function POST(req: Request) {
 
   try {
     const result = await provisionWatchPairingForUser(user, { ...parsed.data, cfg });
-    auditFromRequest(req, ip, { actor: user.username, action: 'watch.pairing_mint', target: result.pairing.user_id }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'watch.pairing_mint', target: result.pairing.user_id },
+      cfg,
+    );
     return jsonOk(result, 201);
   } catch (err) {
     auditFromRequest(req, ip, { actor: user.username, action: 'watch.pairing_mint', outcome: 'failure' }, cfg);

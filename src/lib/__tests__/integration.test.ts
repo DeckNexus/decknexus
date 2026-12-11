@@ -57,7 +57,13 @@ vi.mock('@/lib/ldap', async (importOriginal) => {
     LdapDirectoryClient: class {
       async getUserProfile(username: string) {
         return username === 'alice'
-          ? { username: 'alice', dn: 'uid=alice,ou=users,dc=example', displayName: 'Alice', email: 'alice@example.com', groups: [] }
+          ? {
+              username: 'alice',
+              dn: 'uid=alice,ou=users,dc=example',
+              displayName: 'Alice',
+              email: 'alice@example.com',
+              groups: [],
+            }
           : null;
       }
     },

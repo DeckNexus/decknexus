@@ -1,6 +1,6 @@
 import { loadConfig } from './lib/config';
-import { logger } from './lib/logger';
 import { HeadscaleClient } from './lib/headscale';
+import { logger } from './lib/logger';
 import { startExpiryNotifier } from './lib/notifications';
 import { startPolicyReconciler } from './lib/policy';
 

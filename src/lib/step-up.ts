@@ -19,7 +19,7 @@ export async function requireStepUp(
   user: SessionUser,
   cfg: DeckNexusConfig,
   action: string,
-  bodyPassword?: string
+  bodyPassword?: string,
 ): Promise<NextResponse | null> {
   if (hasFreshAuth(user, cfg)) return null;
   const ip = extractClientIp(req, cfg.trustedProxies);
@@ -27,7 +27,12 @@ export async function requireStepUp(
     const limitKey = `stepup:${ip}:${user.username.toLowerCase()}`;
     const res = credentialMutationLimiter.reserve(limitKey);
     if (!res.allowed) {
-      return jsonError('Too many attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(res.retryAfterSeconds) });
+      return jsonError(
+        'Too many attempts. Please wait before trying again.',
+        429,
+        {},
+        { 'Retry-After': String(res.retryAfterSeconds) },
+      );
     }
     let ok = false;
     try {
@@ -44,13 +49,21 @@ export async function requireStepUp(
       auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up', detail: { forAction: action } }, cfg);
       return null;
     }
-    auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up', outcome: 'failure', detail: { forAction: action } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'auth.step_up', outcome: 'failure', detail: { forAction: action } },
+      cfg,
+    );
     return jsonError('Current password verification failed', 401, { code: 'step_up_failed' });
   }
-  auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up', outcome: 'denied', detail: { forAction: action } }, cfg);
-  return jsonError(
-    'This action requires recent authentication. Re-enter your password to continue.',
-    403,
-    { code: 'step_up_required' }
+  auditFromRequest(
+    req,
+    ip,
+    { actor: user.username, action: 'auth.step_up', outcome: 'denied', detail: { forAction: action } },
+    cfg,
   );
+  return jsonError('This action requires recent authentication. Re-enter your password to continue.', 403, {
+    code: 'step_up_required',
+  });
 }

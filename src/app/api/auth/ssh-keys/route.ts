@@ -53,17 +53,27 @@ export async function PUT(req: Request) {
   const limitKey = `ssh:${ip}:${user.username.toLowerCase()}`;
   const res = credentialMutationLimiter.reserve(limitKey);
   if (!res.allowed) {
-    return jsonError('Too many SSH key update attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(res.retryAfterSeconds) });
+    return jsonError(
+      'Too many SSH key update attempts. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(res.retryAfterSeconds) },
+    );
   }
 
   try {
     const saved = await new LdapDirectoryClient(cfg).setUserSshKeys(
       user.username,
       parsed.data.keys,
-      parsed.data.currentPassword
+      parsed.data.currentPassword,
     );
     credentialMutationLimiter.reset(limitKey);
-    auditFromRequest(req, ip, { actor: user.username, action: 'auth.ssh_keys_update', detail: { count: saved.length } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'auth.ssh_keys_update', detail: { count: saved.length } },
+      cfg,
+    );
     return jsonOk({ ok: true, keys: saved, fingerprints: saved.map((k) => sshKeyFingerprint(k)) });
   } catch (err) {
     auditFromRequest(req, ip, { actor: user.username, action: 'auth.ssh_keys_update', outcome: 'failure' }, cfg);

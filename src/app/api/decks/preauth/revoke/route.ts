@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §6.2/§7.5 revoke an outstanding pre-auth key.
@@ -26,7 +26,7 @@ export async function DELETE(req: Request) {
   }
   const targetUser = url.searchParams.get('user') || user.username;
   if (targetUser.toLowerCase() !== user.username.toLowerCase() && !user.isAdmin) {
-    return NextResponse.json({ error: 'Only administrators can revoke other users\' keys.' }, { status: 403 });
+    return NextResponse.json({ error: "Only administrators can revoke other users' keys." }, { status: 403 });
   }
 
   try {
@@ -48,13 +48,13 @@ export async function DELETE(req: Request) {
         sourceIp: extractClientIp(req),
         ...mapAuditOutcome('ok'),
       },
-      cfg
+      cfg,
     );
     return NextResponse.json({ ok: true, id, user: targetUser }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return NextResponse.json(
       { error: sanitizePublicError(err, 'Failed to revoke pre-auth key in Headscale') },
-      { status: 502 }
+      { status: 502 },
     );
   }
 }

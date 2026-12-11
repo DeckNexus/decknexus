@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { notify } from '@/lib/notifications';
@@ -11,7 +12,6 @@ import {
 } from '@/lib/quarantine';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 const BulkSchema = z.object({
   action: z.enum(['quarantine', 'revoke', 'expire']),
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'action (quarantine|revoke|expire) and 1..100 numeric ids are required' },
-      { status: 400 }
+      { status: 400 },
     );
   }
   const { action } = parsed.data;
@@ -70,9 +70,7 @@ export async function POST(req: Request) {
         } else {
           const owner = effectiveNodeOwner(node, qMap[id]);
           const existingTags = Array.from(new Set([...node.forcedTags, ...node.validTags]));
-          const nonQuarantineTags = existingTags.filter(
-            (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-')
-          );
+          const nonQuarantineTags = existingTags.filter((t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-'));
           if (owner && owner !== 'tagged-devices') {
             await upsertQuarantineRecord(
               {
@@ -82,7 +80,7 @@ export async function POST(req: Request) {
                 status: 'quarantined',
                 updatedAt: new Date().toISOString(),
               },
-              cfg
+              cfg,
             );
           }
           await hs.setNodeTags(id, [...nonQuarantineTags, 'tag:quarantined']);
@@ -106,7 +104,7 @@ export async function POST(req: Request) {
         sourceIp: ip,
         ...mapAuditOutcome(succeeded === ids.length ? 'ok' : succeeded === 0 ? 'error' : 'partial'),
       },
-      cfg
+      cfg,
     );
     void notify('device.bulk_action', {
       actor: user.username,
@@ -124,12 +122,9 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(
       { ok: succeeded === ids.length, action, succeeded, failed: ids.length - succeeded, results },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Bulk device action failed') },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: sanitizePublicError(err, 'Bulk device action failed') }, { status: 502 });
   }
 }

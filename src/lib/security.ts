@@ -1,7 +1,7 @@
-import { incCounter } from './metrics';
 import { logger } from './logger';
+import { incCounter } from './metrics';
 
-export { getAllowedOrigins, verifyCsrfOrigin, type CsrfCheckResult, type CsrfConfigInput } from './csrf';
+export { type CsrfCheckResult, type CsrfConfigInput, getAllowedOrigins, verifyCsrfOrigin } from './csrf';
 
 export interface RateLimitCheckResult {
   allowed: boolean;
@@ -144,13 +144,9 @@ export function isTrustedProxy(peerIp: string, trustedProxies: string[]): boolea
  * opt-in for single-proxy deployments where the origin is unreachable
  * except through that proxy). Default: ignore forwarding headers.
  */
-export function extractClientIp(
-  req: Request,
-  trustedProxies: string[] = []
-): string {
+export function extractClientIp(req: Request, trustedProxies: string[] = []): string {
   const peer = req.headers.get('x-decknexus-peer-ip')?.trim().slice(0, 64);
-  const trustHeaders =
-    trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
+  const trustHeaders = trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
   if (trustHeaders) {
     const cfIp = req.headers.get('cf-connecting-ip')?.trim();
     if (cfIp) return cfIp.slice(0, 64);
@@ -169,7 +165,7 @@ const INTERNAL_ERROR_RE =
 export function sanitizePublicError(
   err: unknown,
   fallback: string,
-  opts: { allowSafeValidation?: boolean } = {}
+  opts: { allowSafeValidation?: boolean } = {},
 ): string {
   logger.error(fallback, { error: err });
   if (opts.allowSafeValidation && err instanceof Error) {

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { KeyRound, Plus, Smartphone, Trash2, Watch } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import {
   apiFetch,
   Badge,
@@ -15,8 +15,8 @@ import {
   formatCountdown,
   formatDate,
   inputCls,
-  panelCls,
   PageHeader,
+  panelCls,
   relativeTime,
   SkeletonRows,
   useApi,
@@ -138,7 +138,6 @@ export default function WatchesPage() {
     }
   }
 
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -150,17 +149,13 @@ export default function WatchesPage() {
           </button>
         }
       >
-        Generate a single-use 6-character code to provision Headscale Mesh and Axonwall WAN Edge onto
-        your Wear OS watch.
+        Generate a single-use 6-character code to provision Headscale Mesh and Axonwall WAN Edge onto your Wear OS
+        watch.
       </PageHeader>
 
       {tenant && (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Tenant status">
-          {tenant.suspended ? (
-            <Badge tone="bad">Tenant suspended</Badge>
-          ) : (
-            <Badge tone="ok">Tenant active</Badge>
-          )}
+        <fieldset className="flex flex-wrap items-center gap-2 border-0 p-0 m-0" aria-label="Tenant status">
+          {tenant.suspended ? <Badge tone="bad">Tenant suspended</Badge> : <Badge tone="ok">Tenant active</Badge>}
           <Badge tone="info">Eluvix tier: {tenant.eluvix_tier || 'not reported'}</Badge>
           {tenant.eluvix_key_set ? (
             <Badge tone="ok">Eluvix key linked</Badge>
@@ -168,7 +163,7 @@ export default function WatchesPage() {
             <Badge tone="warn">Eluvix key not linked yet</Badge>
           )}
           <span className="text-xs font-mono text-slate-300">{tenant.user_id}</span>
-        </div>
+        </fieldset>
       )}
 
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
@@ -227,17 +222,13 @@ export default function WatchesPage() {
                   Step 1 on Watch: Settings → Pair Watch → Pair with Code
                 </div>
                 <div className="flex items-center gap-3 mt-1">
-                  <span className="text-3xl font-bold tracking-widest text-cyan-300">
-                    {pairing.pairing.code}
-                  </span>
+                  <span className="text-3xl font-bold tracking-widest text-cyan-300">{pairing.pairing.code}</span>
                   <CopyButton text={pairing.pairing.code} label="Copy pairing code" />
                   {countdown !== null &&
                     (pairingExpired ? (
                       <Badge tone="bad">Code expired — mint a new one</Badge>
                     ) : (
-                      <Badge tone={countdown < 60 ? 'warn' : 'info'}>
-                        Expires in {formatCountdown(countdown)}
-                      </Badge>
+                      <Badge tone={countdown < 60 ? 'warn' : 'info'}>Expires in {formatCountdown(countdown)}</Badge>
                     ))}
                 </div>
                 {!pairingExpired && (
@@ -287,28 +278,26 @@ export default function WatchesPage() {
         )}
       </div>
 
-      <section className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 overflow-hidden" aria-label="Paired devices">
+      <section
+        className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 overflow-hidden"
+        aria-label="Paired devices"
+      >
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <span className="font-mono text-sm font-semibold text-slate-200 flex items-center gap-2">
             <Watch className="h-4 w-4 text-cyan-400" aria-hidden /> Paired Devices
           </span>
-          <span className="text-xs font-mono text-slate-300">
-            {tenant ? `${tenant.devices.length} total` : '—'}
-          </span>
+          <span className="text-xs font-mono text-slate-300">{tenant ? `${tenant.devices.length} total` : '—'}</span>
         </div>
 
         {loading && !tenant ? (
           <SkeletonRows rows={3} label="Loading paired watches" />
         ) : !tenant ? (
           <div className="p-6 text-sm font-mono text-slate-300 text-center">
-            Couldn&apos;t load your watches — use Retry above. This doesn&apos;t mean you have none
-            paired.
+            Couldn&apos;t load your watches — use Retry above. This doesn&apos;t mean you have none paired.
           </div>
         ) : tenant.devices.length === 0 ? (
           <div className="p-4">
-            <EmptyState>
-              No watches paired yet. Click &ldquo;Pair New Watch&rdquo; above to get started.
-            </EmptyState>
+            <EmptyState>No watches paired yet. Click &ldquo;Pair New Watch&rdquo; above to get started.</EmptyState>
           </div>
         ) : (
           <ul className="divide-y divide-slate-800/80">
@@ -317,16 +306,16 @@ export default function WatchesPage() {
               return (
                 <li key={dev.device_id} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-sm text-slate-100">{dev.label || dev.device_id}</span>
-                        {online ? (
-                          <Badge tone="ok">Online</Badge>
-                        ) : dev.last_seen_at ? (
-                          <Badge tone="muted">Offline</Badge>
-                        ) : (
-                          <Badge tone="muted">Never seen</Badge>
-                        )}
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm text-slate-100">{dev.label || dev.device_id}</span>
+                      {online ? (
+                        <Badge tone="ok">Online</Badge>
+                      ) : dev.last_seen_at ? (
+                        <Badge tone="muted">Offline</Badge>
+                      ) : (
+                        <Badge tone="muted">Never seen</Badge>
+                      )}
+                    </div>
                     <div className="text-xs font-mono text-slate-300 mt-1">
                       {dev.platform || 'watch'}
                       {dev.device_model ? ` • ${dev.device_model}` : ''} • {dev.device_id}

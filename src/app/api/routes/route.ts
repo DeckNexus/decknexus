@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { notify } from '@/lib/notifications';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §7.1 subnet-route / exit-node approval.
@@ -24,7 +24,7 @@ export async function GET() {
     if (user.isAdmin) {
       return NextResponse.json(
         { routes, pending, exitNodes, isAdmin: true },
-        { headers: { 'Cache-Control': 'no-store' } }
+        { headers: { 'Cache-Control': 'no-store' } },
       );
     }
     const me = user.username.toLowerCase();
@@ -35,13 +35,10 @@ export async function GET() {
         exitNodes: exitNodes.filter((e) => e.approved),
         isAdmin: false,
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Failed to query Headscale routes') },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: sanitizePublicError(err, 'Failed to query Headscale routes') }, { status: 502 });
   }
 }
 
@@ -56,10 +53,7 @@ export async function POST(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!user.isAdmin) {
-    return NextResponse.json(
-      { error: 'Only administrators can approve or reject routes.' },
-      { status: 403 }
-    );
+    return NextResponse.json({ error: 'Only administrators can approve or reject routes.' }, { status: 403 });
   }
 
   let body: unknown;
@@ -70,20 +64,13 @@ export async function POST(req: Request) {
   }
   const parsed = PostSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'nodeId, prefix, and action (approve|reject) are required' },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: 'nodeId, prefix, and action (approve|reject) are required' }, { status: 400 });
   }
 
   const ip = extractClientIp(req);
   try {
     const client = new HeadscaleRoutesClient(cfg);
-    const result = await client.approveOrRejectRoute(
-      parsed.data.nodeId,
-      parsed.data.prefix,
-      parsed.data.action
-    );
+    const result = await client.approveOrRejectRoute(parsed.data.nodeId, parsed.data.prefix, parsed.data.action);
     auditEvent(
       {
         actor: user.username,
@@ -92,7 +79,7 @@ export async function POST(req: Request) {
         sourceIp: ip,
         ...mapAuditOutcome('ok'),
       },
-      cfg
+      cfg,
     );
     void notify(parsed.data.action === 'approve' ? 'route.approved' : 'route.rejected', {
       actor: user.username,
@@ -110,7 +97,7 @@ export async function POST(req: Request) {
         sourceIp: ip,
         ...mapAuditOutcome('error'),
       },
-      cfg
+      cfg,
     );
     const rawMsg = err instanceof Error ? err.message : '';
     const status = /not found|does not advertise|neither advertises/.test(rawMsg) ? 409 : 502;
@@ -120,7 +107,7 @@ export async function POST(req: Request) {
           allowSafeValidation: true,
         }),
       },
-      { status }
+      { status },
     );
   }
 }

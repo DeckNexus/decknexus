@@ -8,28 +8,28 @@
  * (§7.3) sits at the bottom.
  */
 
-import { useMemo, useState } from 'react';
 import { Globe2, Lock, Router, Search, Send, ShieldCheck, Terminal, Unlock } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { DnsPanel } from '@/components/DnsPanel';
 import {
   ApiError,
-  Badge,
-  CopyButton,
-  EmptyState,
-  ErrorBanner,
-  PageHeader,
-  SkeletonRows,
   apiFetch,
+  Badge,
   btnGhost,
   btnPrimary,
   btnSmall,
+  CopyButton,
+  EmptyState,
+  ErrorBanner,
   inputCls,
   labelCls,
+  PageHeader,
   panelCls,
+  SkeletonRows,
   useApi,
   useConfirm,
   useToast,
 } from '@/components/ui';
-import { DnsPanel } from '@/components/DnsPanel';
 
 interface NetworkEntry {
   prefix: string;
@@ -102,9 +102,7 @@ function NetworkCard({
   return (
     <article
       className={`rounded-xl p-5 border space-y-3 ${
-        granted
-          ? 'bg-emerald-950/15 border-emerald-500/35'
-          : 'bg-[#0a0f1d]/90 border-slate-800'
+        granted ? 'bg-emerald-950/15 border-emerald-500/35' : 'bg-[#0a0f1d]/90 border-slate-800'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,8 +127,7 @@ function NetworkCard({
             <Router className="h-3.5 w-3.5 text-cyan-400" aria-hidden /> Router
           </dt>
           <dd className="font-mono text-slate-100">{net.nodeName || 'unknown'}</dd>
-          {online !== null &&
-            (online ? <Badge tone="ok">online</Badge> : <Badge tone="bad">offline</Badge>)}
+          {online !== null && (online ? <Badge tone="ok">online</Badge> : <Badge tone="bad">offline</Badge>)}
           {typeof net.owner === 'string' && net.owner && (
             <dd className="text-slate-300">
               owner <span className="font-mono text-slate-100">{net.owner}</span>
@@ -139,19 +136,11 @@ function NetworkCard({
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">Route</dt>
-          <dd>
-            {net.enabled ? (
-              <Badge tone="ok">enabled</Badge>
-            ) : (
-              <Badge tone="warn">pending approval</Badge>
-            )}
-          </dd>
+          <dd>{net.enabled ? <Badge tone="ok">enabled</Badge> : <Badge tone="warn">pending approval</Badge>}</dd>
         </div>
         {granted && grantedBy.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">
-              Granted via
-            </dt>
+            <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">Granted via</dt>
             <dd className="font-mono text-emerald-200">{grantedBy.join(', ')}</dd>
           </div>
         )}
@@ -169,27 +158,24 @@ function NetworkCard({
             <Terminal className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> Try it
           </p>
           <div className="flex items-start justify-between gap-2 rounded-lg bg-slate-950 border border-slate-800 px-3 py-2">
-            <pre className="text-xs font-mono text-emerald-200 whitespace-pre-wrap break-all">
-              {usage}
-            </pre>
+            <pre className="text-xs font-mono text-emerald-200 whitespace-pre-wrap break-all">{usage}</pre>
             <CopyButton text={usage} label={`Copy usage example for ${net.prefix}`} />
           </div>
           <p className="text-xs text-slate-300">
-            Example host in this subnet — substitute a real host. Make sure your client accepts
-            routes (<code className="font-mono text-slate-100">tailscale set --accept-routes=true</code>).
+            Example host in this subnet — substitute a real host. Make sure your client accepts routes (
+            <code className="font-mono text-slate-100">tailscale set --accept-routes=true</code>).
           </p>
           {!net.enabled && (
             <p className="text-xs text-amber-200">
-              Access is granted, but the route is still pending approval, so traffic will not
-              flow yet.
+              Access is granted, but the route is still pending approval, so traffic will not flow yet.
             </p>
           )}
         </div>
       ) : (
         <div className="space-y-2">
           <p className="text-sm text-slate-300">
-            You are not in a group with access to this network. Request access and an admin can
-            add you to the right group.
+            You are not in a group with access to this network. Request access and an admin can add you to the right
+            group.
           </p>
           <button
             type="button"
@@ -257,10 +243,7 @@ export default function NexusPage() {
       toast('success', `Access requested for ${net.prefix} — an admin will review it.`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        toast(
-          'info',
-          'Request endpoint unavailable — ask an admin to add you to a group with access to this network.',
-        );
+        toast('info', 'Request endpoint unavailable — ask an admin to add you to a group with access to this network.');
       } else {
         toast('error', err instanceof Error ? err.message : 'Failed to request access');
       }
@@ -278,8 +261,8 @@ export default function NexusPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="THE NEXUS">
-        Simultaneous multi-network access behind Axonwall firewalls, governed by your LDAP group
-        memberships and Headscale ACLs.
+        Simultaneous multi-network access behind Axonwall firewalls, governed by your LDAP group memberships and
+        Headscale ACLs.
       </PageHeader>
 
       <section aria-label="Your groups" className={panelCls}>
@@ -314,13 +297,13 @@ export default function NexusPage() {
         </div>
       ) : data && networks.length === 0 ? (
         <EmptyState>
-          No subnet routes are currently advertised by Axonwall routers on this Headscale mesh.
-          Once a router advertises a route, it will appear here.
+          No subnet routes are currently advertised by Axonwall routers on this Headscale mesh. Once a router advertises
+          a route, it will appear here.
         </EmptyState>
       ) : data ? (
         <>
           <div className="flex flex-wrap items-end gap-3">
-            <div role="group" aria-label="Filter networks by access" className="flex flex-wrap gap-2">
+            <fieldset aria-label="Filter networks by access" className="flex flex-wrap gap-2 border-0 p-0 m-0">
               {filterButtons.map((btn) => (
                 <button
                   key={btn.value}
@@ -338,7 +321,7 @@ export default function NexusPage() {
                   {btn.label} ({btn.count})
                 </button>
               ))}
-            </div>
+            </fieldset>
             <div className="flex-1 min-w-[200px]">
               <label htmlFor="nexus-search" className={labelCls}>
                 Search networks
@@ -369,11 +352,7 @@ export default function NexusPage() {
             search.trim() ? (
               <EmptyState>
                 <p>No networks match “{search.trim()}”.</p>
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className={`${btnGhost} mt-3`}
-                >
+                <button type="button" onClick={() => setSearch('')} className={`${btnGhost} mt-3`}>
                   Clear search
                 </button>
               </EmptyState>
@@ -381,14 +360,10 @@ export default function NexusPage() {
               <EmptyState>
                 <p>
                   None of the {networks.length} advertised network
-                  {networks.length === 1 ? ' is' : 's are'} granted to your groups yet. You can
-                  request access from a restricted network.
+                  {networks.length === 1 ? ' is' : 's are'} granted to your groups yet. You can request access from a
+                  restricted network.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setFilter('restricted')}
-                  className={`${btnGhost} mt-3`}
-                >
+                <button type="button" onClick={() => setFilter('restricted')} className={`${btnGhost} mt-3`}>
                   View restricted networks
                 </button>
               </EmptyState>

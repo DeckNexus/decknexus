@@ -19,7 +19,12 @@ export async function DELETE(req: Request, context: { params: Promise<{ deviceId
     auditFromRequest(req, ip, { actor: user.username, action: 'watch.revoke', target: deviceId }, cfg);
     return jsonOk({ ok: true, revoked: deviceId });
   } catch (err) {
-    auditFromRequest(req, ip, { actor: user.username, action: 'watch.revoke', target: deviceId, outcome: 'failure' }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'watch.revoke', target: deviceId, outcome: 'failure' },
+      cfg,
+    );
     return errorResponse(err, 'Watch revocation failed', { status: 502, req });
   }
 }

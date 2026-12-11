@@ -1,15 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { Activity, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Badge,
+  btnGhost,
   EmptyState,
   ErrorBanner,
   PageHeader,
-  SkeletonRows,
-  btnGhost,
   panelCls,
+  SkeletonRows,
   usePolling,
 } from '@/components/ui';
 
@@ -86,8 +86,19 @@ function normalizeDependency(name: string, v: unknown): Dependency {
   const r = asRecord(v);
   const latency = r.latencyMs ?? r.latency ?? r.durationMs ?? r.responseTimeMs;
   const known = new Set([
-    'ok', 'healthy', 'up', 'status', 'state', 'latencyMs', 'latency', 'durationMs',
-    'responseTimeMs', 'version', 'error', 'message', 'detail',
+    'ok',
+    'healthy',
+    'up',
+    'status',
+    'state',
+    'latencyMs',
+    'latency',
+    'durationMs',
+    'responseTimeMs',
+    'version',
+    'error',
+    'message',
+    'detail',
   ]);
   const extras = Object.entries(r)
     .filter(([k]) => !known.has(k))
@@ -191,7 +202,10 @@ export default function StatusPage() {
         title="Status"
         actions={
           <>
-            <label htmlFor="status-auto-refresh" className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-mono text-slate-300">
+            <label
+              htmlFor="status-auto-refresh"
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-mono text-slate-300"
+            >
               <input
                 id="status-auto-refresh"
                 type="checkbox"
@@ -208,8 +222,7 @@ export default function StatusPage() {
           </>
         }
       >
-        Portal readiness: dependency health and latency, build version, and the effective
-        configuration summary.
+        Portal readiness: dependency health and latency, build version, and the effective configuration summary.
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
@@ -241,17 +254,12 @@ export default function StatusPage() {
               ) : (
                 <Badge tone="muted">{data.status}</Badge>
               )}
-              {data.version && (
-                <span className="font-mono text-sm text-slate-300">version {data.version}</span>
-              )}
-              {data.commit && (
-                <span className="font-mono text-xs text-slate-300">commit {data.commit}</span>
-              )}
+              {data.version && <span className="font-mono text-sm text-slate-300">version {data.version}</span>}
+              {data.commit && <span className="font-mono text-xs text-slate-300">commit {data.commit}</span>}
             </div>
             {degraded && (
               <p role="alert" className="mt-3 text-sm text-amber-200">
-                One or more dependencies are reporting problems — the portal may be running with
-                reduced functionality.
+                One or more dependencies are reporting problems — the portal may be running with reduced functionality.
               </p>
             )}
             <p className="mt-3 text-xs font-mono text-slate-300">
@@ -268,8 +276,7 @@ export default function StatusPage() {
             </h2>
             {data.dependencies.length === 0 ? (
               <p className="mt-3 text-sm text-slate-300">
-                This endpoint does not report per-dependency checks yet — only the overall status
-                above is available.
+                This endpoint does not report per-dependency checks yet — only the overall status above is available.
               </p>
             ) : (
               <div className="mt-4 overflow-x-auto">
@@ -277,11 +284,21 @@ export default function StatusPage() {
                   <caption className="sr-only">Dependency readiness checks</caption>
                   <thead>
                     <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
-                      <th scope="col" className="py-2 pr-4">Dependency</th>
-                      <th scope="col" className="py-2 pr-4">State</th>
-                      <th scope="col" className="py-2 pr-4">Latency</th>
-                      <th scope="col" className="py-2 pr-4">Version</th>
-                      <th scope="col" className="py-2">Detail</th>
+                      <th scope="col" className="py-2 pr-4">
+                        Dependency
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        State
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Latency
+                      </th>
+                      <th scope="col" className="py-2 pr-4">
+                        Version
+                      </th>
+                      <th scope="col" className="py-2">
+                        Detail
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -322,7 +339,10 @@ export default function StatusPage() {
               </h2>
               <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
                 {data.config.map(([key, value]) => (
-                  <div key={key} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/60 pb-2">
+                  <div
+                    key={key}
+                    className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/60 pb-2"
+                  >
                     <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">{key}</dt>
                     <dd className="break-all font-mono text-sm text-slate-100">{value}</dd>
                   </div>

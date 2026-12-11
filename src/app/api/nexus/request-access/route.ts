@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { notify } from '@/lib/notifications';
 import { evaluateUserNetworkAccess, loadGroupAccessRules } from '@/lib/policy';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §6.5/§7.4 access requests. The existing GET /api/nexus hides restricted
@@ -21,16 +21,13 @@ export async function GET() {
 
   try {
     const client = new HeadscaleRoutesClient(cfg);
-    const [{ routes }, rules] = await Promise.all([
-      client.listRoutes(),
-      loadGroupAccessRules(cfg),
-    ]);
+    const [{ routes }, rules] = await Promise.all([client.listRoutes(), loadGroupAccessRules(cfg)]);
     const subnetRoutes = routes.filter((r) => !r.isExitNode);
     const matrix = evaluateUserNetworkAccess(
       user.groups,
       user.isAdmin,
       rules,
-      subnetRoutes.map((r) => ({ prefix: r.prefix, nodeName: r.nodeName, enabled: r.approved }))
+      subnetRoutes.map((r) => ({ prefix: r.prefix, nodeName: r.nodeName, enabled: r.approved })),
     );
     return NextResponse.json(
       {
@@ -39,12 +36,12 @@ export async function GET() {
           .filter((n) => !n.granted)
           .map((n) => ({ prefix: n.prefix, nodeName: n.nodeName, enabled: n.enabled })),
       },
-      { headers: { 'Cache-Control': 'no-store' } }
+      { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
     return NextResponse.json(
       { error: sanitizePublicError(err, 'Failed to load restricted networks') },
-      { status: 502 }
+      { status: 502 },
     );
   }
 }
@@ -87,10 +84,10 @@ export async function POST(req: Request) {
       sourceIp: extractClientIp(req),
       ...mapAuditOutcome(delivery.delivered ? 'ok' : delivery.skipped ? 'no-webhook' : 'delivery-failed'),
     },
-    cfg
+    cfg,
   );
   return NextResponse.json(
     { ok: true, webhookDelivered: delivery.delivered },
-    { status: 202, headers: { 'Cache-Control': 'no-store' } }
+    { status: 202, headers: { 'Cache-Control': 'no-store' } },
   );
 }

@@ -7,7 +7,7 @@ import { parseJsonBody } from '../api';
 import { audit, flushAuditLog, readAuditEvents } from '../audit';
 import { ConfigError, getPublicConfig, loadConfig, resetConfigCacheForTests } from '../config';
 import type { HeadscaleClient } from '../headscale';
-import { assertSecureUrl, upstreamJson, UpstreamError } from '../http';
+import { assertSecureUrl, UpstreamError, upstreamJson } from '../http';
 import { encodeTagSafeName, sanitizeWatchUserId, userReleaseTagFor } from '../ident';
 import { encodePasswordModifyValue } from '../ldap';
 import { hashPassword, screenNewPassword, verifyStoredPassword } from '../password';
@@ -61,7 +61,7 @@ describe('WS2 config strictness', () => {
     expect(() => loadConfig({ DECKNEXUS_HEADSCALE_API_URL: 'http://10.0.0.5:8080' })).toThrow(/cleartext/);
     expect(
       loadConfig({ DECKNEXUS_HEADSCALE_API_URL: 'http://10.0.0.5:8080', DECKNEXUS_ALLOW_INSECURE_UPSTREAM: 'true' })
-        .headscaleApiUrl
+        .headscaleApiUrl,
     ).toBe('http://10.0.0.5:8080');
     expect(() => assertSecureUrl('http://example.com', 'X')).toThrow(/cleartext/);
     expect(assertSecureUrl('http://127.0.0.1:8080', 'X').hostname).toBe('127.0.0.1');
@@ -76,7 +76,9 @@ describe('WS2 config strictness', () => {
   });
 
   it('unreadable secret file is fatal', () => {
-    expect(() => loadConfig({ DECKNEXUS_SESSION_SECRET_FILE: '/nonexistent/secret' })).toThrow(/Cannot read secret file/);
+    expect(() => loadConfig({ DECKNEXUS_SESSION_SECRET_FILE: '/nonexistent/secret' })).toThrow(
+      /Cannot read secret file/,
+    );
   });
 });
 
@@ -85,11 +87,20 @@ describe('WS2 upstream http helper', () => {
     const slowFetch = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })));
-        })
+          init.signal?.addEventListener('abort', () =>
+            reject(Object.assign(new Error('aborted'), { name: 'TimeoutError' })),
+          );
+        }),
     ) as unknown as typeof fetch;
     await expect(
-      upstreamJson({ service: 'Test', baseUrl: 'http://127.0.0.1:1', path: '/x', timeoutMs: 20, retries: 0, fetchImpl: slowFetch })
+      upstreamJson({
+        service: 'Test',
+        baseUrl: 'http://127.0.0.1:1',
+        path: '/x',
+        timeoutMs: 20,
+        retries: 0,
+        fetchImpl: slowFetch,
+      }),
     ).rejects.toMatchObject({ status: 504 });
 
     let postCalls = 0;
@@ -98,7 +109,13 @@ describe('WS2 upstream http helper', () => {
       return new Response(JSON.stringify({ message: 'boom' }), { status: 500 });
     }) as unknown as typeof fetch;
     await expect(
-      upstreamJson({ service: 'Test', baseUrl: 'http://127.0.0.1:1', path: '/x', init: { method: 'POST' }, fetchImpl: failFetch })
+      upstreamJson({
+        service: 'Test',
+        baseUrl: 'http://127.0.0.1:1',
+        path: '/x',
+        init: { method: 'POST' },
+        fetchImpl: failFetch,
+      }),
     ).rejects.toBeInstanceOf(UpstreamError);
     expect(postCalls).toBe(1);
 
@@ -109,7 +126,7 @@ describe('WS2 upstream http helper', () => {
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }) as unknown as typeof fetch;
     await expect(
-      upstreamJson({ service: 'Test', baseUrl: 'http://127.0.0.1:1', path: '/x', fetchImpl: flakyFetch })
+      upstreamJson({ service: 'Test', baseUrl: 'http://127.0.0.1:1', path: '/x', fetchImpl: flakyFetch }),
     ).resolves.toEqual({ ok: true });
     expect(getCalls).toBe(3);
   });
@@ -130,19 +147,27 @@ describe('WS1 policy validation & compilation', () => {
     expect(isValidPortSpec('8000-9000')).toBe(true);
     expect(isValidPortSpec('0')).toBe(false);
     expect(() =>
-      GroupAccessRuleSchema.parse({ groupCn: 'ops', destinations: ['999.999.999.999/99'], ports: ['443'] })
+      GroupAccessRuleSchema.parse({ groupCn: 'ops', destinations: ['999.999.999.999/99'], ports: ['443'] }),
     ).toThrow();
     expect(() =>
       GroupAccessRuleSchema.parse({
         groupCn: 'ops',
         destinations: Array.from({ length: 65 }, () => '10.0.0.0/24'),
         ports: ['443'],
-      })
+      }),
     ).toThrow();
   });
 
   it('compiler output is always structurally valid for random inputs (property)', () => {
-    const destPool = ['10.0.0.0/24', 'fd00::/8', '*', 'tag:axonwall-router', '999.1.1.1/99', 'evil;rm', 'autogroup:admin'];
+    const destPool = [
+      '10.0.0.0/24',
+      'fd00::/8',
+      '*',
+      'tag:axonwall-router',
+      '999.1.1.1/99',
+      'evil;rm',
+      'autogroup:admin',
+    ];
     const portPool = ['22', '*', '99999', '9000-80', '8000-9000'];
     let seed = 42;
     const rand = () => {
@@ -162,9 +187,12 @@ describe('WS1 policy validation & compilation', () => {
           ports: [portPool[Math.floor(rand() * portPool.length)]],
         },
       ];
-      const policy = compileHeadscaleAclPolicy(groups, rules as never, ['ops'], [
-        { nodeId: '1', originalOwner: 'alice.smith', previousTags: [], status: 'released', updatedAt: 'x' },
-      ]);
+      const policy = compileHeadscaleAclPolicy(
+        groups,
+        rules as never,
+        ['ops'],
+        [{ nodeId: '1', originalOwner: 'alice.smith', previousTags: [], status: 'released', updatedAt: 'x' }],
+      );
       for (const acl of policy.acls) {
         for (const dst of acl.dst) {
           expect(dst).toMatch(/:\S+$/);
@@ -264,8 +292,14 @@ describe('WS1 fail-closed state loads', () => {
 
   it('quarantine drift detection', () => {
     const node = {
-      id: '7', name: 'l', givenName: 'l', user: 'tagged-devices', ipAddresses: [],
-      online: true, forcedTags: [], validTags: [],
+      id: '7',
+      name: 'l',
+      givenName: 'l',
+      user: 'tagged-devices',
+      ipAddresses: [],
+      online: true,
+      forcedTags: [],
+      validTags: [],
     };
     const drift = quarantineDrift([node], {
       '7': { nodeId: '7', originalOwner: 'jvl', previousTags: [], status: 'quarantined', updatedAt: 'x' },
@@ -329,7 +363,11 @@ describe('WS1 auth hardening primitives', () => {
 
 describe('WS1 sessions: dual-key, idle, persisted revocation, step-up', () => {
   const user = {
-    username: 'alice', displayName: 'Alice', groups: ['ops'], isAdmin: true, authMode: 'ldap' as const,
+    username: 'alice',
+    displayName: 'Alice',
+    groups: ['ops'],
+    isAdmin: true,
+    authMode: 'ldap' as const,
   };
 
   it('previous secret verifies during rotation; iss/aud enforced', async () => {
@@ -349,7 +387,10 @@ describe('WS1 sessions: dual-key, idle, persisted revocation, step-up', () => {
   });
 
   it('idle timeout and __Host- cookie on https', async () => {
-    const { cfg } = await tmpCfg({ DECKNEXUS_PUBLIC_URL: 'https://portal.example.com', DECKNEXUS_SESSION_IDLE_SECONDS: '60' });
+    const { cfg } = await tmpCfg({
+      DECKNEXUS_PUBLIC_URL: 'https://portal.example.com',
+      DECKNEXUS_SESSION_IDLE_SECONDS: '60',
+    });
     expect(buildSessionCookieOptions(cfg).name).toBe('__Host-decknexus_session');
     const idleToken = await signSessionToken(user, cfg, { lastActivity: Date.now() - 120_000 });
     expect(await verifySessionToken(idleToken, cfg)).toBeNull();

@@ -3,13 +3,13 @@
 /** Guided onboarding (§7.2): pick OS → install → run command/scan QR →
  *  poll /api/decks until the new node appears online. */
 
-import { useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import {
-  CopyButton,
-  Field,
   apiFetch,
   btnPrimary,
+  CopyButton,
+  Field,
   formatCountdown,
   inputCls,
   panelCls,
@@ -26,17 +26,20 @@ const OS_GUIDE: Record<string, { label: string; install: string; href: string }>
   },
   macos: {
     label: 'macOS',
-    install: 'Install Tailscale from the Mac App Store or tailscale.com/download/mac, then run the command in Terminal.',
+    install:
+      'Install Tailscale from the Mac App Store or tailscale.com/download/mac, then run the command in Terminal.',
     href: 'https://tailscale.com/download/mac',
   },
   windows: {
     label: 'Windows',
-    install: 'Install Tailscale from tailscale.com/download/windows, then run the command in PowerShell (as Administrator).',
+    install:
+      'Install Tailscale from tailscale.com/download/windows, then run the command in PowerShell (as Administrator).',
     href: 'https://tailscale.com/download/windows',
   },
   ios: {
     label: 'iOS',
-    install: 'Install Tailscale from the App Store, then scan the QR code or paste the auth key in the app (Settings → Alternate coordination server).',
+    install:
+      'Install Tailscale from the App Store, then scan the QR code or paste the auth key in the app (Settings → Alternate coordination server).',
     href: 'https://tailscale.com/download/ios',
   },
   android: {
@@ -66,7 +69,9 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
   usePolling(step === 3 && !joinedName, 4000, () => {
     void (async () => {
       try {
-        const d = await apiFetch<{ nodes: Array<{ id: string; givenName: string; name: string; online: boolean }> }>('/api/decks');
+        const d = await apiFetch<{ nodes: Array<{ id: string; givenName: string; name: string; online: boolean }> }>(
+          '/api/decks',
+        );
         const fresh = d.nodes.filter((n) => baseline.current && !baseline.current.has(n.id));
         const online = fresh.find((n) => n.online) || fresh[0];
         if (online) {
@@ -120,9 +125,16 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
       {step === 1 && (
         <div className="space-y-3">
           <Field id="onboard-os" label="Device operating system">
-            <select id="onboard-os" value={os} onChange={(e) => setOs(e.target.value)} className={inputCls + ' max-w-xs'}>
+            <select
+              id="onboard-os"
+              value={os}
+              onChange={(e) => setOs(e.target.value)}
+              className={inputCls + ' max-w-xs'}
+            >
               {Object.entries(OS_GUIDE).map(([value, g]) => (
-                <option key={value} value={value}>{g.label}</option>
+                <option key={value} value={value}>
+                  {g.label}
+                </option>
               ))}
             </select>
           </Field>
@@ -170,7 +182,13 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
               </div>
               {minted.qrDataUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={minted.qrDataUrl} alt="Join QR code" width={180} height={180} className="rounded-lg border border-cyan-500/30" />
+                <img
+                  src={minted.qrDataUrl}
+                  alt="Join QR code"
+                  width={180}
+                  height={180}
+                  className="rounded-lg border border-cyan-500/30"
+                />
               )}
               <p className="flex items-center gap-2 text-xs font-mono text-slate-300" aria-live="polite">
                 <Loader2 className="h-4 w-4 animate-spin text-cyan-300" aria-hidden />

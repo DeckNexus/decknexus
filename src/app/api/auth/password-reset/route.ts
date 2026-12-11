@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { issueToken } from '@/lib/invites';
-import { LdapDirectoryClient, assertValidLdapIdent } from '@/lib/ldap';
-import { listLdapUsers } from '@/lib/users-admin';
+import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
+import { listLdapUsers } from '@/lib/users-admin';
 
 const ResetRequestSchema = z
   .object({
@@ -28,19 +28,16 @@ export async function POST(req: Request) {
   if (!cfg.allowPasswordReset) {
     return NextResponse.json(
       { error: 'Unauthenticated password resets are disabled by administrator policy.' },
-      { status: 403 }
+      { status: 403 },
     );
   }
   if (cfg.authMode !== 'ldap') {
-    return NextResponse.json(
-      { error: 'Password resets require LDAP authentication mode.' },
-      { status: 501 }
-    );
+    return NextResponse.json({ error: 'Password resets require LDAP authentication mode.' }, { status: 501 });
   }
   if (!cfg.webhookUrl) {
     return NextResponse.json(
       { error: 'Password reset delivery is not configured (DECKNEXUS_WEBHOOK_URL).' },
-      { status: 501 }
+      { status: 501 },
     );
   }
 
@@ -58,7 +55,7 @@ export async function POST(req: Request) {
   const ip = extractClientIp(req);
   const generic = NextResponse.json(
     { ok: true, message: 'If that account exists, a reset link has been sent.' },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { headers: { 'Cache-Control': 'no-store' } },
   );
 
   let username: string;
@@ -90,10 +87,7 @@ export async function POST(req: Request) {
     if (!profile) return generic;
 
     const ttlMinutes = cfg.passwordResetTtlMinutes;
-    const issued = await issueToken(
-      { purpose: 'password-reset', username, email: profile.email, ttlMinutes },
-      cfg
-    );
+    const issued = await issueToken({ purpose: 'password-reset', username, email: profile.email, ttlMinutes }, cfg);
     const resetUrl = `${cfg.publicUrl}/password-reset?token=${encodeURIComponent(issued.token)}`;
     const delivery = await notify('auth.password_reset', {
       username,
@@ -110,12 +104,18 @@ export async function POST(req: Request) {
         sourceIp: ip,
         ...mapAuditOutcome(delivery.delivered ? 'ok' : 'delivery-failed'),
       },
-      cfg
+      cfg,
     );
   } catch {
     auditEvent(
-      { actor: username, action: 'auth.password_reset_request', target: username, sourceIp: ip, ...mapAuditOutcome('error') },
-      cfg
+      {
+        actor: username,
+        action: 'auth.password_reset_request',
+        target: username,
+        sourceIp: ip,
+        ...mapAuditOutcome('error'),
+      },
+      cfg,
     );
   }
   return generic;

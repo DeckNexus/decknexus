@@ -1,8 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, Plus, Shield, Trash2 } from 'lucide-react';
-import type { SessionUser } from '@/lib/session';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   apiFetch,
@@ -14,14 +13,15 @@ import {
   Field,
   formatDate,
   inputCls,
-  panelCls,
   PageHeader,
+  panelCls,
   relativeTime,
   SkeletonRows,
   useApi,
   useConfirm,
   useToast,
 } from '@/components/ui';
+import type { SessionUser } from '@/lib/session';
 
 interface MeResponse {
   user: SessionUser;
@@ -51,8 +51,7 @@ function parseSshKeyDisplay(key: string): { keyType: string; preview: string; co
   const keyType = parts[0] || 'ssh';
   const keyData = parts[1] || '';
   const comment = parts.slice(2).join(' ');
-  const preview =
-    keyData.length > 28 ? `${keyData.slice(0, 16)}...${keyData.slice(-10)}` : keyData;
+  const preview = keyData.length > 28 ? `${keyData.slice(0, 16)}...${keyData.slice(-10)}` : keyData;
   return { keyType, preview, comment };
 }
 
@@ -216,9 +215,7 @@ export default function AccountPage() {
 
   // Sessions are defensive: endpoint may not exist yet (404 → quiet note).
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
-  const [sessionsState, setSessionsState] = useState<'loading' | 'ok' | 'unavailable' | 'error'>(
-    'loading',
-  );
+  const [sessionsState, setSessionsState] = useState<'loading' | 'ok' | 'unavailable' | 'error'>('loading');
   const [sessionsError, setSessionsError] = useState('');
   const [revokeAllBusy, setRevokeAllBusy] = useState(false);
 
@@ -324,13 +321,9 @@ export default function AccountPage() {
 
   const strength = passwordStrength(newPassword);
   const mismatch =
-    confirmPassword.length > 0 && confirmPassword !== newPassword
-      ? 'Passwords do not match.'
-      : undefined;
+    confirmPassword.length > 0 && confirmPassword !== newPassword ? 'Passwords do not match.' : undefined;
   const tooShort =
-    newPassword.length > 0 && newPassword.length < 12
-      ? 'New password must be at least 12 characters.'
-      : undefined;
+    newPassword.length > 0 && newPassword.length < 12 ? 'New password must be at least 12 characters.' : undefined;
 
   async function onChangePassword(e: React.FormEvent) {
     e.preventDefault();
@@ -366,8 +359,8 @@ export default function AccountPage() {
         </div>
       ) : !data ? (
         <EmptyState>
-          Couldn&apos;t load your account — use Retry above. Your identity, password, and SSH key
-          controls will appear once the server responds.
+          Couldn&apos;t load your account — use Retry above. Your identity, password, and SSH key controls will appear
+          once the server responds.
         </EmptyState>
       ) : (
         <>
@@ -428,8 +421,8 @@ export default function AccountPage() {
 
             {!data.config.features.allowPasswordChange ? (
               <p className="text-sm font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
-                Self-service password changes and resets are disabled by administrator policy.
-                Contact your Axonwall administrator to rotate credentials.
+                Self-service password changes and resets are disabled by administrator policy. Contact your Axonwall
+                administrator to rotate credentials.
               </p>
             ) : (
               <form onSubmit={onChangePassword} className="space-y-3">
@@ -452,14 +445,12 @@ export default function AccountPage() {
                   />
                   {newPassword && (
                     <div className="mt-2" aria-live="polite">
-                      <div
-                        className="h-1.5 rounded bg-slate-800 overflow-hidden"
-                        role="meter"
+                      <meter
+                        className="block h-1.5 w-full overflow-hidden rounded bg-slate-800"
                         aria-label="Password strength"
-                        aria-valuemin={0}
-                        aria-valuemax={4}
-                        aria-valuenow={strength.score}
-                        aria-valuetext={strength.label}
+                        min={0}
+                        max={4}
+                        value={strength.score}
                       >
                         <div
                           className={`h-full transition-all ${
@@ -471,10 +462,8 @@ export default function AccountPage() {
                           }`}
                           style={{ width: `${(strength.score / 4) * 100}%` }}
                         />
-                      </div>
-                      <p className="text-xs font-mono text-slate-300 mt-1">
-                        Strength: {strength.label}
-                      </p>
+                      </meter>
+                      <p className="text-xs font-mono text-slate-300 mt-1">Strength: {strength.label}</p>
                     </div>
                   )}
                 </div>
@@ -516,13 +505,11 @@ export default function AccountPage() {
               <div className="space-y-4">
                 {!data.config.features.allowSshKeyManagement && (
                   <p className="text-sm font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
-                    Self-service SSH key updates are disabled by administrator policy. Existing
-                    directory keys are shown read-only below.
+                    Self-service SSH key updates are disabled by administrator policy. Existing directory keys are shown
+                    read-only below.
                   </p>
                 )}
-                {sshApi.error && (
-                  <ErrorBanner message={sshApi.error} onRetry={() => void sshApi.reload()} />
-                )}
+                {sshApi.error && <ErrorBanner message={sshApi.error} onRetry={() => void sshApi.reload()} />}
 
                 {sshApi.loading && !sshApi.data ? (
                   <SkeletonRows rows={2} label="Loading SSH public keys" />
@@ -538,7 +525,7 @@ export default function AccountPage() {
                   <ul className="space-y-2">
                     {sshKeys.map((key, idx) => (
                       <SshKeyRow
-                        key={`${idx}-${key}`}
+                        key={key}
                         sshKey={key}
                         canRemove={data.config.features.allowSshKeyManagement}
                         removing={sshSaving}

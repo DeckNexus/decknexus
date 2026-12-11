@@ -2,20 +2,20 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readAuditEvents } from '../audit';
 import { loadConfig } from '../config';
 import { loadDnsConfig, magicDnsName } from '../dns';
 import { consumeToken, hashToken, issueToken } from '../invites';
 import { findExpiringDevices, notify } from '../notifications';
 import { compileHeadscaleAclPolicy } from '../policy';
 import {
-  HeadscaleRoutesClient,
   computeApprovedRoutes,
+  HeadscaleRoutesClient,
   ipInCidr,
   parseNodeRoutes,
   simulateAcl,
   summarizeExitNodes,
 } from '../routes';
-import { readAuditEvents } from '../audit';
 import { mergeAdminUsers } from '../users-admin';
 
 describe('DNS config (§7.3)', () => {
@@ -28,9 +28,7 @@ describe('DNS config (§7.3)', () => {
     });
     expect(cfg.magicDnsSuffix).toBe('tailnet.example.com');
     expect(cfg.nameservers).toEqual(['10.0.0.53', 'fd00::53']);
-    expect(cfg.splitDns).toEqual([
-      { domain: 'corp.example.com', nameservers: ['10.0.0.53', '10.0.0.54'] },
-    ]);
+    expect(cfg.splitDns).toEqual([{ domain: 'corp.example.com', nameservers: ['10.0.0.53', '10.0.0.54'] }]);
     expect(cfg.searchDomains).toEqual(['corp.example.com', 'lab.example.com']);
     expect(magicDnsName('My Laptop!', cfg)).toBe('my-laptop.tailnet.example.com');
     expect(loadDnsConfig({}).configured).toBe(false);
@@ -44,7 +42,7 @@ describe('notifications (§7.4)', () => {
     const bad = await notify(
       'device.new',
       {},
-      { env: { DECKNEXUS_WEBHOOK_URL: 'http://hooks.example.com/x' }, fetchFn: vi.fn() as never }
+      { env: { DECKNEXUS_WEBHOOK_URL: 'http://hooks.example.com/x' }, fetchFn: vi.fn() as never },
     );
     expect(bad.delivered).toBe(false);
     expect(bad.error).toMatch(/cleartext/);
@@ -61,7 +59,7 @@ describe('notifications (§7.4)', () => {
           DECKNEXUS_WEBHOOK_SECRET: 's3cret',
         },
         fetchFn: fetchFn as never,
-      }
+      },
     );
     expect(res).toEqual({ delivered: true, status: 200 });
     const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
@@ -81,7 +79,7 @@ describe('notifications (§7.4)', () => {
         { id: '4', givenName: 'd', user: 'dan', expiry: '2027-06-01T00:00:00Z' },
         { id: '5', givenName: 'e', user: 'erin' },
       ],
-      now
+      now,
     );
     expect(warnings.map((w) => [w.nodeId, w.thresholdDays])).toEqual([
       ['2', 1],
@@ -115,21 +113,19 @@ describe('routes (§7.1)', () => {
   it('keeps exit prefixes and marks pending', () => {
     const entries = parseNodeRoutes(rawNodes);
     expect(entries).toHaveLength(3);
-    expect(entries.filter((e) => e.pending).map((e) => e.prefix).sort()).toEqual([
-      '0.0.0.0/0',
-      '::/0',
-    ]);
+    expect(
+      entries
+        .filter((e) => e.pending)
+        .map((e) => e.prefix)
+        .sort(),
+    ).toEqual(['0.0.0.0/0', '::/0']);
     const exits = summarizeExitNodes(entries);
     expect(exits).toHaveLength(1);
     expect(exits[0]).toMatchObject({ nodeId: '1', approved: false, online: true });
   });
 
   it('approve computes full replacement incl. exit pair; reject removes', () => {
-    expect(computeApprovedRoutes(rawNodes[0], '0.0.0.0/0', 'approve')).toEqual([
-      '0.0.0.0/0',
-      '10.0.0.0/24',
-      '::/0',
-    ]);
+    expect(computeApprovedRoutes(rawNodes[0], '0.0.0.0/0', 'approve')).toEqual(['0.0.0.0/0', '10.0.0.0/24', '::/0']);
     expect(computeApprovedRoutes(rawNodes[0], '10.0.0.0/24', 'reject')).toEqual([]);
   });
 
@@ -152,13 +148,11 @@ describe('routes (§7.1)', () => {
       routes: ['0.0.0.0/0', '10.0.0.0/24', '::/0'],
     });
 
-    await expect(client.approveOrRejectRoute('1', '192.168.0.0/24', 'approve')).rejects.toThrow(
-      /does not advertise/
-    );
+    await expect(client.approveOrRejectRoute('1', '192.168.0.0/24', 'approve')).rejects.toThrow(/does not advertise/);
 
     const failing = new HeadscaleRoutesClient(
       cfg,
-      vi.fn(async () => new Response(JSON.stringify({ message: 'boom' }), { status: 500 })) as never
+      vi.fn(async () => new Response(JSON.stringify({ message: 'boom' }), { status: 500 })) as never,
     );
     await expect(failing.setApprovedRoutes('1', [])).rejects.toThrow(/Headscale API error \(500\): boom/);
   });
@@ -180,7 +174,7 @@ describe('ACL simulator (§7.4)', () => {
       { cn: 'decknexus-admins', dn: '', members: ['root'] },
       { cn: 'ops', dn: '', members: ['alice'] },
     ],
-    [{ groupCn: 'ops', destinations: ['10.11.5.0/24'], ports: ['22', '8000-9000'] }]
+    [{ groupCn: 'ops', destinations: ['10.11.5.0/24'], ports: ['22', '8000-9000'] }],
   );
 
   it('allows group member to granted CIDR/port, denies other port/user', () => {
@@ -193,24 +187,20 @@ describe('ACL simulator (§7.4)', () => {
     expect(allow.decision).toBe('allow');
     expect(allow.matchedSrc).toBe('group:ops');
     expect(
-      simulateAcl(policy, { username: 'alice', isAdmin: false, destination: '10.11.5.9', port: 443 })
-        .decision
+      simulateAcl(policy, { username: 'alice', isAdmin: false, destination: '10.11.5.9', port: 443 }).decision,
     ).toBe('deny');
     expect(
-      simulateAcl(policy, { username: 'alice', isAdmin: false, destination: '10.11.5.9', port: 8443 })
-        .decision
+      simulateAcl(policy, { username: 'alice', isAdmin: false, destination: '10.11.5.9', port: 8443 }).decision,
     ).toBe('allow');
     expect(
-      simulateAcl(policy, { username: 'mallory', isAdmin: false, destination: '10.11.5.9', port: 22 })
-        .decision
+      simulateAcl(policy, { username: 'mallory', isAdmin: false, destination: '10.11.5.9', port: 22 }).decision,
     ).toBe('deny');
   });
 
   it('admin wildcard and autogroup:self', () => {
-    expect(
-      simulateAcl(policy, { username: 'root', isAdmin: true, destination: '8.8.8.8', port: 53 })
-        .decision
-    ).toBe('allow');
+    expect(simulateAcl(policy, { username: 'root', isAdmin: true, destination: '8.8.8.8', port: 53 }).decision).toBe(
+      'allow',
+    );
     expect(
       simulateAcl(policy, {
         username: 'alice',
@@ -218,7 +208,7 @@ describe('ACL simulator (§7.4)', () => {
         destination: 'node:9',
         destinationOwner: 'alice',
         port: 22,
-      }).decision
+      }).decision,
     ).toBe('allow');
   });
 
@@ -248,7 +238,7 @@ describe('invite/reset tokens (§7.4)', () => {
     const issued = await issueToken(
       { purpose: 'invite', username: 'Alice', groups: ['ops'], ttlMinutes: 60 },
       cfg,
-      env
+      env,
     );
     const onDisk = await fs.readFile(env.DECKNEXUS_TOKEN_STATE_PATH, 'utf8');
     expect(onDisk).not.toContain(issued.token);

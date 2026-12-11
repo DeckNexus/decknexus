@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { consumeToken } from '@/lib/invites';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { invalidateLdapProfileCache } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { createLdapUser } from '@/lib/users-admin';
 
 const AcceptSchema = z.object({
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   if (!cfg.allowSignup) {
     return NextResponse.json(
       { error: 'Invites are disabled by administrator policy (DECKNEXUS_ALLOW_SIGNUP).' },
-      { status: 403 }
+      { status: 403 },
     );
   }
   if (cfg.authMode !== 'ldap') {
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   if (!limitCheck.allowed) {
     return NextResponse.json(
       { error: 'Too many attempts. Please wait before trying again.' },
-      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } }
+      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } },
     );
   }
 
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'Invite token and a password of at least 12 characters are required.' },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
         displayName: parsed.data.displayName,
         email: record.email,
       },
-      cfg
+      cfg,
     );
     const ldap = new LdapDirectoryClient(cfg);
     const joinedGroups: string[] = [];
@@ -88,27 +88,33 @@ export async function POST(req: Request) {
         sourceIp: ip,
         ...mapAuditOutcome(failedGroups.length ? 'partial' : 'ok'),
       },
-      cfg
+      cfg,
     );
     return NextResponse.json(
       { ok: true, username: created.username, groups: joinedGroups, failedGroups },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+      { status: 201, headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
     // Token is already consumed (single-use); the admin must re-invite.
     auditEvent(
-      { actor: record.username, action: 'user.invite_accept', target: record.username, sourceIp: ip, ...mapAuditOutcome('error') },
-      cfg
+      {
+        actor: record.username,
+        action: 'user.invite_accept',
+        target: record.username,
+        sourceIp: ip,
+        ...mapAuditOutcome('error'),
+      },
+      cfg,
     );
     return NextResponse.json(
       {
         error: sanitizePublicError(
           err,
           'Failed to create account from invite; ask an administrator to re-invite you.',
-          { allowSafeValidation: true }
+          { allowSafeValidation: true },
         ),
       },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

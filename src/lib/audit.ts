@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { logger, redactValue, requestIdFrom } from './logger';
 import { incCounter } from './metrics';
 
@@ -89,7 +89,7 @@ export function auditFromRequest(
   req: Request | undefined,
   sourceIp: string | undefined,
   input: AuditInput,
-  cfg?: DeckNexusConfig
+  cfg?: DeckNexusConfig,
 ): AuditEvent {
   return audit(
     {
@@ -97,7 +97,7 @@ export function auditFromRequest(
       sourceIp: input.sourceIp ?? sourceIp,
       requestId: input.requestId ?? (req ? requestIdFrom(req) : undefined),
     },
-    cfg
+    cfg,
   );
 }
 
@@ -115,7 +115,7 @@ export interface ReadAuditOptions {
  */
 export async function readAuditEvents(
   opts: ReadAuditOptions = {},
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<AuditEvent[]> {
   const limit = Math.min(Math.max(opts.limit ?? 200, 1), 5000);
   let events: AuditEvent[] = [];

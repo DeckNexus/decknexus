@@ -1,4 +1,4 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { TtlCache, upstreamJson } from './http';
 
 export interface EluvixKeyRecord {
@@ -121,7 +121,7 @@ export class EluvixAdminClient {
     }
     if (failures.length > 0) {
       throw new Error(
-        `Eluvix key rotated but revoking ${failures.length} old key(s) failed; old keys may still be valid`
+        `Eluvix key rotated but revoking ${failures.length} old key(s) failed; old keys may still be valid`,
       );
     }
     return minted;

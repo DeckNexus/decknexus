@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
+import { readAuditEvents } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { readAuditEvents } from '@/lib/audit';
 
 /**
  * §7.4 audit viewer API (admin). Single reader: src/lib/audit.ts
@@ -25,14 +25,11 @@ export async function GET(req: Request) {
         action: url.searchParams.get('action') || undefined,
         actor: url.searchParams.get('actor') || undefined,
       },
-      cfg
+      cfg,
     );
     const events = raw.map((e) => ({ ...e, ip: e.sourceIp }));
     return NextResponse.json({ events }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Failed to read audit log') },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: sanitizePublicError(err, 'Failed to read audit log') }, { status: 502 });
   }
 }

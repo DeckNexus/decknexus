@@ -11,9 +11,7 @@ import { publicWatchTalkTenant, sanitizeWatchUserId, WatchTalkAdminClient } from
 export const dynamic = 'force-dynamic';
 
 const UpdateAiSchema = z.object({ tier: z.enum(ELUVIX_TIERS), memoryOn: z.boolean() }).strict();
-const RotateSchema = z
-  .object({ currentPassword: z.string().min(1).max(256).optional() })
-  .strict();
+const RotateSchema = z.object({ currentPassword: z.string().min(1).max(256).optional() }).strict();
 
 export async function GET() {
   const cfg = loadConfig();
@@ -86,7 +84,12 @@ export async function PUT(req: Request) {
   if (!parsed.ok) return parsed.response;
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
   try {
     const updated = await new WatchTalkAdminClient(cfg).upsertUser(user.username, {
@@ -95,11 +98,16 @@ export async function PUT(req: Request) {
       eluvix_tier: parsed.data.tier,
       eluvix_memory_on: parsed.data.memoryOn,
     });
-    auditFromRequest(req, extractClientIp(req, cfg.trustedProxies), {
-      actor: user.username,
-      action: 'ai.settings_update',
-      detail: { tier: parsed.data.tier, memoryOn: parsed.data.memoryOn },
-    }, cfg);
+    auditFromRequest(
+      req,
+      extractClientIp(req, cfg.trustedProxies),
+      {
+        actor: user.username,
+        action: 'ai.settings_update',
+        detail: { tier: parsed.data.tier, memoryOn: parsed.data.memoryOn },
+      },
+      cfg,
+    );
     return jsonOk({ tenant: publicWatchTalkTenant(updated) });
   } catch (err) {
     return errorResponse(err, 'Failed to update AI settings', { status: 502, req });
@@ -118,7 +126,12 @@ export async function POST(req: Request) {
   if (stepUp) return stepUp;
   const quota = keyRotationLimiter.reserve(`rotate:${user.username.toLowerCase()}`);
   if (!quota.allowed) {
-    return jsonError('Key rotation quota reached. Please wait before rotating again.', 429, {}, { 'Retry-After': String(quota.retryAfterSeconds) });
+    return jsonError(
+      'Key rotation quota reached. Please wait before rotating again.',
+      429,
+      {},
+      { 'Retry-After': String(quota.retryAfterSeconds) },
+    );
   }
 
   try {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { loadConfig, type DeckNexusConfig } from './config';
-import { HeadscaleClient, type HeadscaleNode } from './headscale';
+import { type DeckNexusConfig, loadConfig } from './config';
+import type { HeadscaleClient, HeadscaleNode } from './headscale';
 import { sanitizeHeadscaleUsername, userReleaseTagFor } from './ident';
 import type { SessionUser } from './session';
 import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
@@ -52,7 +52,7 @@ export function effectiveNodeOwner(node: HeadscaleNode, record?: QuarantineRecor
 
 /** Fail-closed: ENOENT = empty, corrupt/unreadable throws StateLoadError. */
 export async function loadQuarantineMap(
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<Record<string, QuarantineRecord>> {
   const data = await loadJsonState(cfg.deviceStatePath, QuarantineFileSchema, {
     version: 1 as const,
@@ -61,17 +61,14 @@ export async function loadQuarantineMap(
   return data.records;
 }
 
-async function saveQuarantineMap(
-  records: Record<string, QuarantineRecord>,
-  cfg: DeckNexusConfig
-): Promise<void> {
+async function saveQuarantineMap(records: Record<string, QuarantineRecord>, cfg: DeckNexusConfig): Promise<void> {
   const validated = QuarantineFileSchema.parse({ version: 1, records });
   await saveJsonState(cfg.deviceStatePath, validated);
 }
 
 export async function upsertQuarantineRecord(
   record: QuarantineRecord,
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<Record<string, QuarantineRecord>> {
   return withDeviceStateLock(async () => {
     const records = await loadQuarantineMap(cfg);
@@ -83,7 +80,7 @@ export async function upsertQuarantineRecord(
 
 export async function removeQuarantineRecord(
   nodeId: string,
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig = loadConfig(),
 ): Promise<Record<string, QuarantineRecord>> {
   return withDeviceStateLock(async () => {
     const records = await loadQuarantineMap(cfg);
@@ -105,7 +102,7 @@ export async function assertUserCanEnrollDevice(
   hs: HeadscaleClient,
   cfg: DeckNexusConfig,
   user: SessionUser,
-  opts: { includeUnusedPreAuthKeys: boolean }
+  opts: { includeUnusedPreAuthKeys: boolean },
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   if (user.isAdmin) return { ok: true };
   const owner = sanitizeHeadscaleUsername(user.username);
@@ -124,9 +121,7 @@ export async function assertUserCanEnrollDevice(
   if (opts.includeUnusedPreAuthKeys) {
     const now = Date.now();
     const keys = await hs.listPreAuthKeys(user.username); // throws -> fail closed
-    activeUnusedPreAuthKeys = keys.filter(
-      (k) => !k.used && (!k.expiration || Date.parse(k.expiration) > now)
-    ).length;
+    activeUnusedPreAuthKeys = keys.filter((k) => !k.used && (!k.expiration || Date.parse(k.expiration) > now)).length;
   }
 
   if (ownedNodes.length + activeUnusedPreAuthKeys >= cfg.maxDevicesPerUser) {
@@ -147,10 +142,7 @@ export function withEnrollmentLock<T>(username: string, fn: () => Promise<T>): P
  * Verify-after-write for quarantine (plan §4.5): compare records against
  * live node tags; returns drift descriptions (empty = consistent).
  */
-export function quarantineDrift(
-  nodes: HeadscaleNode[],
-  qMap: Record<string, QuarantineRecord>
-): string[] {
+export function quarantineDrift(nodes: HeadscaleNode[], qMap: Record<string, QuarantineRecord>): string[] {
   const drift: string[] = [];
   const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const rec of Object.values(qMap)) {

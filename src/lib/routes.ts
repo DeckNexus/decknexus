@@ -1,4 +1,4 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import type { CompiledHeadscalePolicy } from './policy';
 
 /**
@@ -93,9 +93,7 @@ export function parseNodeRoutes(nodes: RawHeadscaleNode[]): NodeRouteEntry[] {
   }
   return out.sort(
     (a, b) =>
-      Number(b.pending) - Number(a.pending) ||
-      a.nodeName.localeCompare(b.nodeName) ||
-      a.prefix.localeCompare(b.prefix)
+      Number(b.pending) - Number(a.pending) || a.nodeName.localeCompare(b.nodeName) || a.prefix.localeCompare(b.prefix),
   );
 }
 
@@ -128,11 +126,7 @@ export function summarizeExitNodes(entries: NodeRouteEntry[]): ExitNodeEntry[] {
  * one prefix. Approving/rejecting one exit prefix applies to the pair when
  * the node advertises both (Headscale treats them as one exit node).
  */
-export function computeApprovedRoutes(
-  node: RawHeadscaleNode,
-  prefix: string,
-  action: 'approve' | 'reject'
-): string[] {
+export function computeApprovedRoutes(node: RawHeadscaleNode, prefix: string, action: 'approve' | 'reject'): string[] {
   const available = new Set((node.availableRoutes || []).map(String));
   const approved = new Set((node.approvedRoutes || []).map(String));
   const targets = [prefix];
@@ -220,7 +214,7 @@ export class HeadscaleRoutesClient {
   async approveOrRejectRoute(
     nodeId: string,
     prefix: string,
-    action: 'approve' | 'reject'
+    action: 'approve' | 'reject',
   ): Promise<{ nodeId: string; prefix: string; action: string; approvedRoutes: string[] }> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
     const nodes = await this.listRawNodes();
@@ -229,9 +223,7 @@ export class HeadscaleRoutesClient {
     const available = new Set((node.availableRoutes || []).map(String));
     const approved = new Set((node.approvedRoutes || []).map(String));
     if (action === 'approve' && !available.has(prefix)) {
-      throw new Error(
-        `Node ${nodeId} does not advertise ${prefix}; refusing to approve a route it did not offer`
-      );
+      throw new Error(`Node ${nodeId} does not advertise ${prefix}; refusing to approve a route it did not offer`);
     }
     if (action === 'reject' && !approved.has(prefix) && !available.has(prefix)) {
       throw new Error(`Node ${nodeId} neither advertises nor is approved for ${prefix}`);
@@ -328,11 +320,7 @@ export interface SimulateResult {
   explanation: string;
 }
 
-function srcMatches(
-  src: string,
-  policy: CompiledHeadscalePolicy,
-  input: SimulateInput
-): boolean {
+function srcMatches(src: string, policy: CompiledHeadscalePolicy, input: SimulateInput): boolean {
   const user = input.username.trim().toLowerCase();
   if (src === '*') return true;
   if (src === 'autogroup:member') return true;
@@ -368,8 +356,7 @@ function dstMatches(dst: string, input: SimulateInput): boolean {
   if (target === '*') return true;
   if (target === 'autogroup:self') {
     return Boolean(
-      input.destinationOwner &&
-        input.destinationOwner.toLowerCase() === input.username.trim().toLowerCase()
+      input.destinationOwner && input.destinationOwner.toLowerCase() === input.username.trim().toLowerCase(),
     );
   }
   if (target.startsWith('tag:')) {
@@ -393,10 +380,7 @@ function dstMatches(dst: string, input: SimulateInput): boolean {
 }
 
 /** Evaluate compiled ACLs in order; first accept wins, otherwise deny. */
-export function simulateAcl(
-  policy: CompiledHeadscalePolicy,
-  input: SimulateInput
-): SimulateResult {
+export function simulateAcl(policy: CompiledHeadscalePolicy, input: SimulateInput): SimulateResult {
   for (let i = 0; i < policy.acls.length; i++) {
     const rule = policy.acls[i];
     const matchedSrc = rule.src.find((s) => srcMatches(s, policy, input));

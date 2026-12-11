@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { consumeToken } from '@/lib/invites';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { revokeAllUserSessions } from '@/lib/session';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { adminSetUserPassword } from '@/lib/users-admin';
 
 const CompleteSchema = z.object({
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (!cfg.allowPasswordReset) {
     return NextResponse.json(
       { error: 'Unauthenticated password resets are disabled by administrator policy.' },
-      { status: 403 }
+      { status: 403 },
     );
   }
   if (cfg.authMode !== 'ldap') {
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   if (!limitCheck.allowed) {
     return NextResponse.json(
       { error: 'Too many attempts. Please wait before trying again.' },
-      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } }
+      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } },
     );
   }
 
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: 'Reset token and a new password of at least 12 characters are required.' },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -60,27 +60,34 @@ export async function POST(req: Request) {
     revokeAllUserSessions(record.username);
     credentialMutationLimiter.reset(limitKey);
     auditEvent(
-      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, sourceIp: ip, ...mapAuditOutcome('ok') },
-      cfg
+      {
+        actor: record.username,
+        action: 'auth.password_reset_complete',
+        target: record.username,
+        sourceIp: ip,
+        ...mapAuditOutcome('ok'),
+      },
+      cfg,
     );
-    return NextResponse.json(
-      { ok: true, username: record.username },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
+    return NextResponse.json({ ok: true, username: record.username }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     auditEvent(
-      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, sourceIp: ip, ...mapAuditOutcome('error') },
-      cfg
+      {
+        actor: record.username,
+        action: 'auth.password_reset_complete',
+        target: record.username,
+        sourceIp: ip,
+        ...mapAuditOutcome('error'),
+      },
+      cfg,
     );
     return NextResponse.json(
       {
-        error: sanitizePublicError(
-          err,
-          'Password reset failed; request a new reset link.',
-          { allowSafeValidation: true }
-        ),
+        error: sanitizePublicError(err, 'Password reset failed; request a new reset link.', {
+          allowSafeValidation: true,
+        }),
       },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

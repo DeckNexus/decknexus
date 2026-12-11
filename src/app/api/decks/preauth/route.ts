@@ -13,8 +13,18 @@ const PreAuthSchema = z
   .object({
     reusable: z.boolean().optional().default(false),
     ephemeral: z.boolean().optional().default(false),
-    ttlMinutes: z.number().int().min(5).max(60 * 24 * 30).optional().default(60),
-    aclTags: z.array(z.string().regex(/^tag:[a-z0-9-]+$/)).max(16).optional().default([]),
+    ttlMinutes: z
+      .number()
+      .int()
+      .min(5)
+      .max(60 * 24 * 30)
+      .optional()
+      .default(60),
+    aclTags: z
+      .array(z.string().regex(/^tag:[a-z0-9-]+$/))
+      .max(16)
+      .optional()
+      .default([]),
     currentPassword: z.string().min(1).max(256).optional(),
   })
   .strict();
@@ -44,14 +54,24 @@ export async function POST(req: Request) {
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
   if (parsed.data.reusable) {
     const stepUp = await requireStepUp(req, user, cfg, 'preauth.reusable_mint', parsed.data.currentPassword);
     if (stepUp) return stepUp;
     const quota = reusableKeyLimiter.reserve(`reusable:${user.username.toLowerCase()}`);
     if (!quota.allowed) {
-      return jsonError('Reusable key quota reached. Please wait before minting more.', 429, {}, { 'Retry-After': String(quota.retryAfterSeconds) });
+      return jsonError(
+        'Reusable key quota reached. Please wait before minting more.',
+        429,
+        {},
+        { 'Retry-After': String(quota.retryAfterSeconds) },
+      );
     }
   }
 
@@ -86,7 +106,7 @@ export async function POST(req: Request) {
         target: key.id,
         detail: { reusable: key.reusable, ephemeral: key.ephemeral, ttlMinutes, aclTags: key.aclTags },
       },
-      cfg
+      cfg,
     );
     return jsonOk({ preAuthKey: key, command, qrDataUrl }, 201);
   } catch (err) {

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 
 /**
  * Single-use expiring tokens for invites + password resets (Plan I §7.4).
@@ -39,7 +39,7 @@ const TokenFileSchema = z.object({
 
 export function tokenStatePath(
   cfg: DeckNexusConfig = loadConfig(),
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
 ): string {
   const explicit = (env.DECKNEXUS_TOKEN_STATE_PATH || '').trim();
   if (explicit) return explicit;
@@ -99,7 +99,7 @@ export async function issueToken(
     ttlMinutes: number;
   },
   cfg: DeckNexusConfig = loadConfig(),
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
 ): Promise<IssuedToken> {
   const filePath = tokenStatePath(cfg, env);
   const token = crypto.randomBytes(32).toString('base64url');
@@ -117,7 +117,7 @@ export async function issueToken(
   await withTokenLock(async () => {
     const existing = pruneExpired(await loadTokens(filePath), now).filter(
       // One live token per (purpose, username): re-issuing revokes the old.
-      (t) => !(t.purpose === record.purpose && t.username === record.username)
+      (t) => !(t.purpose === record.purpose && t.username === record.username),
     );
     await saveTokens(filePath, [...existing, record]);
   });
@@ -134,7 +134,7 @@ export async function consumeToken(
   token: string,
   purpose: TokenPurpose,
   cfg: DeckNexusConfig = loadConfig(),
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
 ): Promise<TokenRecord | null> {
   if (!token || token.length > 256) return null;
   const filePath = tokenStatePath(cfg, env);
@@ -146,7 +146,7 @@ export async function consumeToken(
       (t) =>
         t.purpose === purpose &&
         t.tokenHash.length === wanted.length &&
-        crypto.timingSafeEqual(Buffer.from(t.tokenHash), Buffer.from(wanted))
+        crypto.timingSafeEqual(Buffer.from(t.tokenHash), Buffer.from(wanted)),
     );
     if (idx < 0) {
       const pruned = pruneExpired(tokens, now);

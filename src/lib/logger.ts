@@ -6,8 +6,7 @@
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-const SECRET_KEY_RE =
-  /(pass(word)?|secret|token|api[-_]?key|authkey|authorization|cookie|credential|private[-_]?key)/i;
+const SECRET_KEY_RE = /(pass(word)?|secret|token|api[-_]?key|authkey|authorization|cookie|credential|private[-_]?key)/i;
 const SECRET_VALUE_RES: Array<[RegExp, string]> = [
   [/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[redacted]'],
   [/(hskey-[A-Za-z0-9-]*)/g, '[redacted]'],
@@ -68,7 +67,5 @@ export function requestIdFrom(req?: Request): string {
   const inbound = req?.headers.get('x-request-id')?.trim();
   if (inbound && /^[A-Za-z0-9._-]{1,64}$/.test(inbound)) return inbound;
   requestCounter = (requestCounter + 1) % 1_000_000;
-  return `req-${Date.now().toString(36)}-${requestCounter.toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
+  return `req-${Date.now().toString(36)}-${requestCounter.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

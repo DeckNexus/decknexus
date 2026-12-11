@@ -7,16 +7,8 @@
  * Pages should use these instead of re-implementing fetch/state boilerplate.
  */
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
 import { AlertTriangle, Check, Copy, RefreshCw, X } from 'lucide-react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 /* ---------------- apiFetch / useApi ---------------- */
 
@@ -35,7 +27,12 @@ function requestStepUp(): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') return resolve(false);
     let settled = false;
-    const done = (v: boolean) => { if (!settled) { settled = true; resolve(v); } };
+    const done = (v: boolean) => {
+      if (!settled) {
+        settled = true;
+        resolve(v);
+      }
+    };
     window.dispatchEvent(new CustomEvent('decknexus:step-up', { detail: { resolve: done } }));
     // No provider mounted (shouldn't happen in the portal): don't hang.
     setTimeout(() => done(false), 120_000);
@@ -285,6 +282,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 </label>
                 <input
                   id="confirm-type"
+                  // biome-ignore lint/a11y/noAutofocus: modal dialog must move focus into itself
                   autoFocus
                   value={typed}
                   onChange={(e) => setTyped(e.target.value)}
@@ -303,6 +301,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 disabled={!ready}
+                // biome-ignore lint/a11y/noAutofocus: modal dialog must move focus into itself
                 autoFocus={!need}
                 onClick={() => close(true)}
                 className={state.opts.danger === false ? btnPrimary : btnDanger}
@@ -381,7 +380,10 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               This action requires recent authentication. Re-enter your current password to continue.
             </p>
             {error && (
-              <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
+              >
                 {error}
               </p>
             )}
@@ -394,11 +396,14 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
                   id="step-up-password"
                   type="password"
                   required
+                  // biome-ignore lint/a11y/noAutofocus: modal dialog must move focus into itself
                   autoFocus
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Escape') close(false); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') close(false);
+                  }}
                   className="w-full px-3 py-2.5 min-h-11 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-sm font-mono text-slate-100"
                 />
               </div>
@@ -475,6 +480,7 @@ export function SkeletonRows({ rows = 4, label = 'Loading' }: { rows?: number; l
   return (
     <div role="status" aria-label={label} className="space-y-2 p-5">
       {Array.from({ length: rows }).map((_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton placeholders, never reordered
         <div key={i} className="h-10 rounded-lg bg-slate-800/60 animate-pulse" aria-hidden />
       ))}
       <span className="sr-only">{label}…</span>

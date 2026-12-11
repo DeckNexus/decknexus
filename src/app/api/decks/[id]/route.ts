@@ -2,19 +2,19 @@ import { z } from 'zod';
 import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { HeadscaleClient, sanitizeHeadscaleUsername, type HeadscaleNode } from '@/lib/headscale';
+import { HeadscaleClient, type HeadscaleNode, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { LdapDirectoryClient } from '@/lib/ldap';
+import { notify } from '@/lib/notifications';
 import { loadGroupAccessRules, PolicySyncError, syncPolicyToHeadscale } from '@/lib/policy';
 import {
   effectiveNodeOwner,
   isNodeQuarantined,
   loadQuarantineMap,
+  type QuarantineRecord,
   removeQuarantineRecord,
   upsertQuarantineRecord,
   userReleaseTag,
-  type QuarantineRecord,
 } from '@/lib/quarantine';
-import { notify } from '@/lib/notifications';
 import { extractClientIp } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { requireStepUp } from '@/lib/step-up';
@@ -27,16 +27,14 @@ const PatchSchema = z
   })
   .strict();
 
-const DeleteSchema = z
-  .object({ currentPassword: z.string().min(1).max(256).optional() })
-  .strict();
+const DeleteSchema = z.object({ currentPassword: z.string().min(1).max(256).optional() }).strict();
 
 async function findAccessibleNode(
   hs: HeadscaleClient,
   nodeId: string,
   username: string,
   isAdmin: boolean,
-  qMap: Record<string, QuarantineRecord>
+  qMap: Record<string, QuarantineRecord>,
 ): Promise<{ node: HeadscaleNode; record?: QuarantineRecord; owner: string } | null> {
   const nodes = await hs.listNodes();
   const found = nodes.find((n) => n.id === nodeId);
@@ -86,9 +84,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       await hs.expireNode(id);
     } else {
       const existingTags = Array.from(new Set([...node.forcedTags, ...node.validTags]));
-      const nonQuarantineTags = existingTags.filter(
-        (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-')
-      );
+      const nonQuarantineTags = existingTags.filter((t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-'));
 
       if (action === 'quarantine' || action === 'block') {
         // Apply enforcement first, then record; verify-after-write.
@@ -103,7 +99,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
               status: action === 'block' ? 'blocked' : 'quarantined',
               updatedAt: new Date().toISOString(),
             },
-            cfg
+            cfg,
           );
         }
         const verifyNodes = await hs.listNodes();
@@ -112,12 +108,25 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
           ? [...verifyNode.forcedTags, ...verifyNode.validTags].includes('tag:quarantined')
           : false;
         if (!verified) {
-          auditFromRequest(req, ip, { actor: user.username, action: `device.${action}`, target: id, outcome: 'failure', detail: { reason: 'verify_after_write_failed' } }, cfg);
-          return jsonError('Quarantine could not be verified on the node; check Headscale state.', 502, { code: 'quarantine_unverified' });
+          auditFromRequest(
+            req,
+            ip,
+            {
+              actor: user.username,
+              action: `device.${action}`,
+              target: id,
+              outcome: 'failure',
+              detail: { reason: 'verify_after_write_failed' },
+            },
+            cfg,
+          );
+          return jsonError('Quarantine could not be verified on the node; check Headscale state.', 502, {
+            code: 'quarantine_unverified',
+          });
         }
       } else if (action === 'unquarantine') {
         const previousTags = (record?.previousTags || nonQuarantineTags).filter(
-          (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-')
+          (t) => t !== 'tag:quarantined' && !t.startsWith('tag:user-'),
         );
         if (previousTags.length > 0) {
           await hs.setNodeTags(id, previousTags);
@@ -126,7 +135,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
           if (!owner || owner === 'tagged-devices') {
             return jsonError(
               'Original device owner unknown; re-authenticate the device using tailscale up --force-reauth.',
-              409
+              409,
             );
           }
           const rules = await loadGroupAccessRules(cfg); // fail-closed, before any push
@@ -139,7 +148,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
               status: 'released',
               updatedAt: new Date().toISOString(),
             },
-            cfg
+            cfg,
           );
           try {
             await syncPolicyToHeadscale(groups, rules, cfg, { actor: user.username });
@@ -148,7 +157,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
               return jsonError(
                 'Device released locally but Headscale policy sync failed; access may not be restored until sync succeeds.',
                 502,
-                { code: 'policy_sync_failed', policyDirty: true }
+                { code: 'policy_sync_failed', policyDirty: true },
               );
             }
             throw err;
@@ -160,12 +169,20 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     auditFromRequest(req, ip, { actor: user.username, action: `device.${action}`, target: id, detail: { owner } }, cfg);
     if (action === 'quarantine' || action === 'block') {
       void notify(action === 'block' ? 'device.blocked' : 'device.quarantined', {
-        username: owner, nodeId: id, nodeName: node.givenName || node.name, actor: user.username,
+        username: owner,
+        nodeId: id,
+        nodeName: node.givenName || node.name,
+        actor: user.username,
       });
     }
     return jsonOk({ ok: true });
   } catch (err) {
-    auditFromRequest(req, ip, { actor: user.username, action: `device.${action}`, target: id, outcome: 'failure' }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: `device.${action}`, target: id, outcome: 'failure' },
+      cfg,
+    );
     return errorResponse(err, 'Device update failed', { status: 502, req });
   }
 }
@@ -194,7 +211,12 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
     }
     await hs.deleteNode(id);
     await removeQuarantineRecord(id, cfg);
-    auditFromRequest(req, ip, { actor: user.username, action: 'device.delete', target: id, detail: { owner: access.owner } }, cfg);
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'device.delete', target: id, detail: { owner: access.owner } },
+      cfg,
+    );
     return jsonOk({ ok: true });
   } catch (err) {
     auditFromRequest(req, ip, { actor: user.username, action: 'device.delete', target: id, outcome: 'failure' }, cfg);

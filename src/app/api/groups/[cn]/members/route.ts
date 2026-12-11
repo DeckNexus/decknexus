@@ -45,7 +45,12 @@ async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'd
   }
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
-    return jsonError('Too many requests. Please wait before trying again.', 429, {}, { 'Retry-After': String(mut.retryAfterSeconds) });
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
 
   try {
@@ -60,7 +65,7 @@ async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'd
         target: cn,
         detail: { member: parsed.data.username },
       },
-      cfg
+      cfg,
     );
     const sync = await syncAfterMutation(cfg, user.username, { force: parsed.data.force });
     if (sync.errorResponse) return sync.errorResponse;
@@ -76,7 +81,7 @@ async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'd
         outcome: 'failure',
         detail: { member: parsed.data.username },
       },
-      cfg
+      cfg,
     );
     return errorResponse(err, 'Membership update failed', { status: 400, req, allowSafeValidation: true });
   }

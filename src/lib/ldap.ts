@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Client, Change, Attribute } from 'ldapts';
-import { assertSecureLdapUrl, loadConfig, type DeckNexusConfig } from './config';
+import { Attribute, Change, Client } from 'ldapts';
+import { assertSecureLdapUrl, type DeckNexusConfig, loadConfig } from './config';
 import { logger } from './logger';
 import { screenNewPassword } from './password';
 import { withKeyedLock } from './state-file';
@@ -79,7 +79,9 @@ export function validateSshPublicKey(rawKey: string): string {
   const parts = trimmed.split(/\s+/);
   const [keyType, keyData, ...commentParts] = parts;
   if (!keyType || !SUPPORTED_SSH_KEY_TYPE_SET.has(keyType)) {
-    throw new Error(`Unsupported SSH key type "${keyType || ''}". Supported types: ${SUPPORTED_SSH_KEY_TYPES.join(', ')}`);
+    throw new Error(
+      `Unsupported SSH key type "${keyType || ''}". Supported types: ${SUPPORTED_SSH_KEY_TYPES.join(', ')}`,
+    );
   }
   if (!keyData || keyData.length < 32 || keyData.length % 4 !== 0 || !BASE64_KEY_RE.test(keyData)) {
     throw new Error('Invalid SSH public key base64 payload');
@@ -167,11 +169,7 @@ export function encodePasswordModifyValue(userIdentity: string, oldPassword: str
     else lenBytes.push(0x82, (data.length >> 8) & 0xff, data.length & 0xff);
     return Buffer.concat([Buffer.from([tag, ...lenBytes]), data]);
   };
-  const body = Buffer.concat([
-    field(0x80, userIdentity),
-    field(0x81, oldPassword),
-    field(0x82, newPassword),
-  ]);
+  const body = Buffer.concat([field(0x80, userIdentity), field(0x81, oldPassword), field(0x82, newPassword)]);
   const lenBytes: number[] = [];
   if (body.length < 128) lenBytes.push(body.length);
   else if (body.length < 256) lenBytes.push(0x81, body.length);
@@ -236,7 +234,11 @@ export class LdapDirectoryClient {
     return searchEntries[0] ?? null;
   }
 
-  private recordFromEntry(entry: NonNullable<Awaited<ReturnType<LdapDirectoryClient['findUserEntry']>>>, username: string, groups: string[]): LdapUserRecord {
+  private recordFromEntry(
+    entry: NonNullable<Awaited<ReturnType<LdapDirectoryClient['findUserEntry']>>>,
+    username: string,
+    groups: string[],
+  ): LdapUserRecord {
     const canonicalUsername = assertValidLdapIdent(asStringArray(entry.uid)[0] || username, 'username');
     return {
       username: canonicalUsername,
@@ -295,7 +297,10 @@ export class LdapDirectoryClient {
       filter: `(&(objectClass=posixGroup)(memberUid=${escapeLdapFilterValue(username)}))`,
       attributes: ['cn'],
     });
-    return searchEntries.map((e) => String(e.cn || '').trim()).filter(Boolean).sort();
+    return searchEntries
+      .map((e) => String(e.cn || '').trim())
+      .filter(Boolean)
+      .sort();
   }
 
   async listGroups(): Promise<LdapGroupRecord[]> {
@@ -321,7 +326,9 @@ export class LdapDirectoryClient {
   async createGroup(rawCn: string, description?: string, creatorUsername?: string): Promise<LdapGroupRecord> {
     const cn = assertValidLdapIdent(rawCn, 'group name').toLowerCase();
     if (
-      /^(?:root|wheel|sudo|shadow|adm|disk|docker|libvirt|kvm|axonwall.*|decknexus.*|headscale.*|watchtalk.*|eluvix.*|systemd-.*|.*-admins?)$/i.test(cn)
+      /^(?:root|wheel|sudo|shadow|adm|disk|docker|libvirt|kvm|axonwall.*|decknexus.*|headscale.*|watchtalk.*|eluvix.*|systemd-.*|.*-admins?)$/i.test(
+        cn,
+      )
     ) {
       throw new Error(`Group name "${cn}" is reserved`);
     }
@@ -365,7 +372,7 @@ export class LdapDirectoryClient {
     rawCn: string,
     rawUsername: string,
     action: 'add' | 'delete',
-    opts: { actorUsername?: string } = {}
+    opts: { actorUsername?: string } = {},
   ): Promise<void> {
     const cn = assertValidLdapIdent(rawCn, 'group name');
     const username = assertValidLdapIdent(rawUsername, 'username');
@@ -390,17 +397,13 @@ export class LdapDirectoryClient {
         (g) =>
           this.cfg.adminGroups.includes(g.cn.toLowerCase()) &&
           g.cn.toLowerCase() !== cn.toLowerCase() &&
-          g.members.some((m) => m.toLowerCase() === username.toLowerCase())
+          g.members.some((m) => m.toLowerCase() === username.toLowerCase()),
       );
       if (!inOtherAdminGroup) remaining.delete(username.toLowerCase());
       if (remaining.size === 0) {
         throw new Error('Refusing to remove the last administrator');
       }
-      if (
-        opts.actorUsername &&
-        opts.actorUsername.toLowerCase() === username.toLowerCase() &&
-        remaining.size === 0
-      ) {
+      if (opts.actorUsername && opts.actorUsername.toLowerCase() === username.toLowerCase() && remaining.size === 0) {
         throw new Error('Refusing self-demotion of the last administrator');
       }
     }
@@ -433,7 +436,7 @@ export class LdapDirectoryClient {
         // RFC 3062 Password Modify extended operation.
         await userClient.exop(
           '1.3.6.1.4.1.4203.1.11.1',
-          encodePasswordModifyValue(verified.dn, currentPassword, newPassword)
+          encodePasswordModifyValue(verified.dn, currentPassword, newPassword),
         );
       } catch (err) {
         logger.warn('RFC3062 password modify failed; falling back to userPassword replace', { error: err });
@@ -442,7 +445,7 @@ export class LdapDirectoryClient {
           new Change({
             operation: 'replace',
             modification: new Attribute({ type: 'userPassword', values: [newPassword] }),
-          })
+          }),
         );
       }
     } finally {
@@ -488,7 +491,7 @@ export class LdapDirectoryClient {
           new Change({
             operation: 'add',
             modification: new Attribute({ type: 'objectClass', values: ['ldapPublicKey'] }),
-          })
+          }),
         );
       }
       if (keys.length > 0) {
@@ -496,14 +499,14 @@ export class LdapDirectoryClient {
           new Change({
             operation: 'replace',
             modification: new Attribute({ type: 'sshPublicKey', values: keys }),
-          })
+          }),
         );
       } else if (existingKeys.length > 0) {
         changes.push(
           new Change({
             operation: 'delete',
             modification: new Attribute({ type: 'sshPublicKey', values: [] }),
-          })
+          }),
         );
       }
       if (changes.length > 0) await client.modify(userDn, changes);

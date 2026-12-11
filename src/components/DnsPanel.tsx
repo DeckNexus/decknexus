@@ -8,7 +8,7 @@
  */
 
 import { Globe, Network, Search, Server } from 'lucide-react';
-import { Badge, CopyButton, SkeletonRows, panelCls, useApi } from '@/components/ui';
+import { Badge, CopyButton, panelCls, SkeletonRows, useApi } from '@/components/ui';
 
 interface SplitDnsEntry {
   domain: string;
@@ -103,8 +103,8 @@ export function DnsPanel() {
           <Globe className="h-4 w-4 text-slate-400" aria-hidden /> DNS &amp; MagicDNS
         </h2>
         <p className="text-sm text-slate-300 mt-2">
-          DNS details unavailable right now. Your devices still resolve names using the DNS
-          configuration pushed by Headscale — this panel is informational only.
+          DNS details unavailable right now. Your devices still resolve names using the DNS configuration pushed by
+          Headscale — this panel is informational only.
         </p>
       </section>
     );
@@ -122,8 +122,8 @@ export function DnsPanel() {
           <Globe className="h-4 w-4 text-cyan-400" aria-hidden /> DNS &amp; MagicDNS
         </h2>
         <p className="text-sm text-slate-300 mt-1">
-          Name resolution pushed to your devices by Headscale. Accept it on each client so
-          MagicDNS names and split-DNS domains resolve.
+          Name resolution pushed to your devices by Headscale. Accept it on each client so MagicDNS names and split-DNS
+          domains resolve.
         </p>
       </div>
 
@@ -139,8 +139,7 @@ export function DnsPanel() {
                   <CopyRow value={suffix} label={`Copy MagicDNS suffix ${suffix}`} />
                 </ul>
                 <p className="text-xs text-slate-300 mt-1.5">
-                  Devices are reachable as{' '}
-                  <code className="font-mono text-slate-100">&lt;device&gt;.{suffix}</code>.
+                  Devices are reachable as <code className="font-mono text-slate-100">&lt;device&gt;.{suffix}</code>.
                 </p>
               </>
             ) : (
@@ -167,9 +166,7 @@ export function DnsPanel() {
           </div>
 
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">
-              Client setup
-            </h3>
+            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">Client setup</h3>
             <ul className="space-y-3">
               <Snippet
                 command="tailscale set --accept-dns=true"
@@ -202,15 +199,11 @@ export function DnsPanel() {
           </div>
 
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">
-              Split DNS
-            </h3>
+            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">Split DNS</h3>
             {splitDns.length > 0 ? (
               <div className="overflow-x-auto rounded-lg border border-slate-800">
                 <table className="w-full text-left text-sm">
-                  <caption className="sr-only">
-                    Split DNS: domains resolved by dedicated nameservers
-                  </caption>
+                  <caption className="sr-only">Split DNS: domains resolved by dedicated nameservers</caption>
                   <thead>
                     <tr className="bg-slate-900 text-xs font-mono uppercase tracking-wider text-slate-300">
                       <th scope="col" className="px-3 py-2 font-medium">
@@ -224,10 +217,7 @@ export function DnsPanel() {
                   <tbody>
                     {splitDns.map((entry) => (
                       <tr key={entry.domain} className="border-t border-slate-800 align-top">
-                        <th
-                          scope="row"
-                          className="px-3 py-2 font-mono font-normal text-slate-100 break-all"
-                        >
+                        <th scope="row" className="px-3 py-2 font-mono font-normal text-slate-100 break-all">
                           {entry.domain}
                         </th>
                         <td className="px-3 py-2">
@@ -236,10 +226,7 @@ export function DnsPanel() {
                               {entry.nameservers.map((ns) => (
                                 <li key={ns} className="flex items-center justify-between gap-2">
                                   <code className="font-mono text-slate-100 break-all">{ns}</code>
-                                  <CopyButton
-                                    text={ns}
-                                    label={`Copy nameserver ${ns} for ${entry.domain}`}
-                                  />
+                                  <CopyButton text={ns} label={`Copy nameserver ${ns} for ${entry.domain}`} />
                                 </li>
                               ))}
                             </ul>

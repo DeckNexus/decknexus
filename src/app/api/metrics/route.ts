@@ -16,7 +16,8 @@ export async function GET(req: Request) {
   const ip = extractClientIp(req, cfg.trustedProxies);
   // Only an explicit loopback peer counts; a missing peer header (direct
   // request) must not be treated as loopback.
-  const isLoopback = peer === '127.0.0.1' || peer === '::1' || (cfg.trustedProxies.length > 0 && (ip === '127.0.0.1' || ip === '::1'));
+  const isLoopback =
+    peer === '127.0.0.1' || peer === '::1' || (cfg.trustedProxies.length > 0 && (ip === '127.0.0.1' || ip === '::1'));
   if (!isLoopback) {
     const user = await getSessionUser(cfg).catch(() => null);
     if (!user?.isAdmin) {
@@ -26,7 +27,11 @@ export async function GET(req: Request) {
   const dirty = await readPolicyDirty(cfg);
   const body = renderPrometheusMetrics([
     { name: 'decknexus_policy_dirty', value: dirty ? 1 : 0 },
-    { name: 'decknexus_build_info', value: 1, labels: { version: cfg.buildVersion, commit: cfg.buildCommit || 'unknown' } },
+    {
+      name: 'decknexus_build_info',
+      value: 1,
+      labels: { version: cfg.buildVersion, commit: cfg.buildCommit || 'unknown' },
+    },
   ]);
   return new Response(body, {
     headers: { 'Content-Type': 'text/plain; version=0.0.4', 'Cache-Control': 'no-store' },

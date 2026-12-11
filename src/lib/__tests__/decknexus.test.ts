@@ -33,9 +33,7 @@ describe('Headscale key & LDAP sanitization', () => {
   it('extracts mkey from raw token or full headscale command', () => {
     const mkey = 'mkey:' + 'a'.repeat(64);
     expect(extractNodeRegistrationKey(mkey)).toBe(mkey);
-    expect(
-      extractNodeRegistrationKey(`headscale nodes register --user alice --key ${mkey}`)
-    ).toBe(mkey);
+    expect(extractNodeRegistrationKey(`headscale nodes register --user alice --key ${mkey}`)).toBe(mkey);
     expect(() => extractNodeRegistrationKey('bad; rm -rf /')).toThrow();
   });
 
@@ -59,7 +57,7 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
           destinations: ['10.11.5.0/24'],
           ports: ['22', '443'],
         },
-      ]
+      ],
     );
 
     expect(policy.groups['group:ops-oltorf']).toEqual(['bob@', 'carol@']);
@@ -80,7 +78,7 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
       [
         { prefix: '10.11.5.0/24', nodeName: 'ichabod', enabled: true },
         { prefix: '10.80.0.0/24', nodeName: 'klaxon', enabled: true },
-      ]
+      ],
     );
 
     expect(matrix[0].granted).toBe(true);
@@ -91,8 +89,10 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
 
 describe('LDAP SSH public key validation & normalization', () => {
   const edKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4GOmynVSbV8rd1D5TRHbsQGJt8TAvn/bzZGDwqg6Od alice@laptop';
-  const rsaKey = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDumFmQSfjp1PgIjnS9K56W97HKNIVBYxiVl7tzzwnZ6LJrnc33MbBXq49B3VJ8BfjOktbFM8wH5DrQc5YqhYAcKMnMp55gXoYF4YcCMyQlKH4F6jR6/SpMpzSzeTgg9JtdjmypkcCJHYE4Jslz+O0+M0uMFijJOQKJI53xpsAvJupgf7R/d/mkr8YOjurHojT+uVS1slXb6mnD7CIHZ/PKUUvEeOj7eN9RSvdqfr4HvIjetgoiciz7XkpQk8h4cLmJcON1mhr0h4JwvI1DGrDIx/3pATotO4n6BccC2CbUUrWl3lvntA1fR3/FQ3Hv73qv0HqOj7oJijPsr85HfU4Sv3eqru84PUFcYxQBiGkzT0O1+6DHlT9FBk7UMeCqYqmJi8nVvVKMsIYm71a4n1O6NFJ0a14DJWXhj0Y4IXJwErc66Wwpa4q1bG4JaM7m4Kk3yVCf1YbthUkOQJqtbzWZ0IRdeyzNSmIXRVDRgBtlaBcwOF7FwUJKP4T1A+BUgIs= alice@laptop';
-  const ecdsaKey = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBO1EHCAep4eascVnCUL3RP3Ls9Aj76oo3K41c2Y6bzEC2e/sp1NUTBOUgucP6/TQcYxGPnmiiUel9YBhfXlFMUY= alice@laptop';
+  const rsaKey =
+    'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDumFmQSfjp1PgIjnS9K56W97HKNIVBYxiVl7tzzwnZ6LJrnc33MbBXq49B3VJ8BfjOktbFM8wH5DrQc5YqhYAcKMnMp55gXoYF4YcCMyQlKH4F6jR6/SpMpzSzeTgg9JtdjmypkcCJHYE4Jslz+O0+M0uMFijJOQKJI53xpsAvJupgf7R/d/mkr8YOjurHojT+uVS1slXb6mnD7CIHZ/PKUUvEeOj7eN9RSvdqfr4HvIjetgoiciz7XkpQk8h4cLmJcON1mhr0h4JwvI1DGrDIx/3pATotO4n6BccC2CbUUrWl3lvntA1fR3/FQ3Hv73qv0HqOj7oJijPsr85HfU4Sv3eqru84PUFcYxQBiGkzT0O1+6DHlT9FBk7UMeCqYqmJi8nVvVKMsIYm71a4n1O6NFJ0a14DJWXhj0Y4IXJwErc66Wwpa4q1bG4JaM7m4Kk3yVCf1YbthUkOQJqtbzWZ0IRdeyzNSmIXRVDRgBtlaBcwOF7FwUJKP4T1A+BUgIs= alice@laptop';
+  const ecdsaKey =
+    'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBO1EHCAep4eascVnCUL3RP3Ls9Aj76oo3K41c2Y6bzEC2e/sp1NUTBOUgucP6/TQcYxGPnmiiUel9YBhfXlFMUY= alice@laptop';
 
   it('accepts real OpenSSH keys and normalizes whitespace and comments', () => {
     const spaced = '  ' + edKey.replace(' ', '   ') + '  workstation  ';

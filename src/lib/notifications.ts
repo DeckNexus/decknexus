@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { logger } from './logger';
 
 /**
@@ -53,7 +53,7 @@ export interface NotifyOptions {
 export async function notify(
   type: NotificationEventType,
   fields: Record<string, unknown> = {},
-  opts: NotifyOptions = {}
+  opts: NotifyOptions = {},
 ): Promise<NotificationResult> {
   const env = opts.env;
   let url = '';
@@ -141,7 +141,7 @@ export interface ExpiringDevice {
  */
 export function findExpiringDevices(
   nodes: Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>,
-  now: Date = new Date()
+  now: Date = new Date(),
 ): ExpiringDevice[] {
   const out: ExpiringDevice[] = [];
   for (const n of nodes) {
@@ -167,7 +167,7 @@ export function findExpiringDevices(
 /** Fire one `device.key_expiring` webhook per expiring device. */
 export async function notifyExpiringDevices(
   nodes: Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>,
-  opts: NotifyOptions & { now?: Date } = {}
+  opts: NotifyOptions & { now?: Date } = {},
 ): Promise<{ warnings: ExpiringDevice[]; results: NotificationResult[] }> {
   const warnings = findExpiringDevices(nodes, opts.now ?? new Date());
   const results: NotificationResult[] = [];
@@ -179,11 +179,17 @@ export async function notifyExpiringDevices(
 
 // --- Expiry notification dedup + scheduling (integration seam 6) ---
 
-interface ExpiryNotifyState { version: 1; notified: Record<string, string> }
+interface ExpiryNotifyState {
+  version: 1;
+  notified: Record<string, string>;
+}
 
 async function loadJsonFile<T>(file: string, fallback: T): Promise<T> {
-  try { return JSON.parse(await fs.readFile(file, 'utf8')) as T; }
-  catch { return fallback; }
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8')) as T;
+  } catch {
+    return fallback;
+  }
 }
 async function saveJsonFile(file: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o750 });
@@ -204,7 +210,7 @@ export function expiryNotifyStatePath(cfg: DeckNexusConfig): string {
 export async function runExpiryNotificationCheck(
   cfg: DeckNexusConfig,
   nodes: Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>,
-  opts: NotifyOptions & { now?: Date } = {}
+  opts: NotifyOptions & { now?: Date } = {},
 ): Promise<{ warnings: ExpiringDevice[]; notified: number }> {
   const warnings = findExpiringDevices(nodes, opts.now ?? new Date());
   const file = expiryNotifyStatePath(cfg);
@@ -225,9 +231,13 @@ export async function runExpiryNotificationCheck(
   const nowMs = Date.now();
   for (const key of Object.keys(state.notified)) {
     const expiry = key.split(':').slice(2).join(':');
-    if (Date.parse(expiry) <= nowMs) { delete state.notified[key]; changed = true; }
+    if (Date.parse(expiry) <= nowMs) {
+      delete state.notified[key];
+      changed = true;
+    }
   }
-  if (changed) await saveJsonFile(file, state).catch((err) => logger.warn('expiry notify state save failed', { error: err }));
+  if (changed)
+    await saveJsonFile(file, state).catch((err) => logger.warn('expiry notify state save failed', { error: err }));
   return { warnings, notified };
 }
 
@@ -237,7 +247,7 @@ let expiryTimer: ReturnType<typeof setInterval> | null = null;
 export function startExpiryNotifier(
   cfg: DeckNexusConfig,
   listNodes: () => Promise<Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>>,
-  intervalMs = 6 * 60 * 60 * 1000
+  intervalMs = 6 * 60 * 60 * 1000,
 ): void {
   if (expiryTimer) return;
   const tick = async () => {
@@ -257,7 +267,10 @@ export function startExpiryNotifier(
 
 // --- Watch pairing completion detection ---
 
-interface WatchSeenState { version: 1; users: Record<string, string[]> }
+interface WatchSeenState {
+  version: 1;
+  users: Record<string, string[]>;
+}
 
 /**
  * Detect newly paired watch devices for a user (pairing completion has no
@@ -269,7 +282,7 @@ export async function detectNewWatchDevices(
   cfg: DeckNexusConfig,
   username: string,
   deviceIds: string[],
-  opts: NotifyOptions = {}
+  opts: NotifyOptions = {},
 ): Promise<string[]> {
   const file = path.join(cfg.stateDir, 'watch-pairing-seen.json');
   const state = await loadJsonFile<WatchSeenState>(file, { version: 1, users: {} });
