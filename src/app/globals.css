@@ -20,3 +20,19 @@ body {
   color: #e2e8f0;
   min-height: 100vh;
 }
+
+/* Plan I §6.6: visible focus everywhere, respect reduced motion */
+:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
