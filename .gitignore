@@ -8,3 +8,8 @@ dist/
 .env.*.local
 coverage/
 .DS_Store
+*.tsbuildinfo
+.env.example.local
+sbom*.json
+*.sig
+*.pem

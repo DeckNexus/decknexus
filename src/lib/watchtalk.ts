@@ -1,4 +1,8 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
+import { TtlCache, upstreamJson } from './http';
+import { sanitizeWatchUserId } from './ident';
+
+export { sanitizeWatchUserId } from './ident';
 
 export interface WatchTalkDevice {
   device_id: string;
@@ -31,76 +35,80 @@ export interface WatchTalkPairingCreated {
   ttl_seconds: number;
 }
 
-export function sanitizeWatchUserId(raw: string): string {
-  const norm = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63);
-  if (!norm || norm === 'owner') {
-    throw new Error('Invalid WatchTalk user_id');
-  }
-  return norm;
+const tenantsCache = new TtlCache<WatchTalkTenant[]>(5_000);
+
+export function invalidateWatchTalkCache(): void {
+  tenantsCache.invalidate();
+}
+
+/** Whitelist tenant fields for API responses (no upstream passthrough). */
+export function publicWatchTalkTenant(t: WatchTalkTenant): WatchTalkTenant {
+  return {
+    user_id: t.user_id,
+    display_name: t.display_name,
+    suspended: Boolean(t.suspended),
+    created_at: t.created_at,
+    device_count: t.device_count,
+    devices: (t.devices || []).map((d) => ({
+      device_id: d.device_id,
+      label: d.label,
+      platform: d.platform,
+      device_model: d.device_model,
+      created_at: d.created_at,
+      last_seen_at: d.last_seen_at ?? null,
+    })),
+    active_sessions: t.active_sessions,
+    eluvix_url: t.eluvix_url,
+    eluvix_key_set: Boolean(t.eluvix_key_set),
+    eluvix_tier: t.eluvix_tier,
+    eluvix_memory_on: Boolean(t.eluvix_memory_on),
+  };
 }
 
 export class WatchTalkAdminClient {
   private readonly baseUrl: string;
   private readonly adminToken: string;
+  private readonly timeoutMs: number;
 
   constructor(cfg: DeckNexusConfig = loadConfig()) {
     this.baseUrl = cfg.watchtalkApiUrl;
     this.adminToken = cfg.watchtalkAdminToken;
+    this.timeoutMs = cfg.upstreamTimeoutMs;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!this.adminToken) {
       throw new Error('WatchTalk admin token is not configured (DECKNEXUS_WATCHTALK_ADMIN_TOKEN)');
     }
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${this.adminToken}`,
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-      cache: 'no-store',
+    return upstreamJson<T>({
+      service: 'WatchTalk',
+      baseUrl: this.baseUrl,
+      path,
+      init,
+      authHeader: `Bearer ${this.adminToken}`,
+      timeoutMs: this.timeoutMs,
     });
-    if (res.status === 204) {
-      return undefined as T;
-    }
-    const text = await res.text();
-    let parsed: unknown = {};
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = { raw: text };
-      }
-    }
-    if (!res.ok) {
-      const msg =
-        typeof parsed === 'object' && parsed && 'error' in parsed
-          ? String((parsed as { error: unknown }).error)
-          : text || `WatchTalk HTTP ${res.status}`;
-      throw new Error(`WatchTalk API error (${res.status}): ${msg}`);
-    }
-    return parsed as T;
   }
 
   async health(): Promise<{ status: string; version?: string; commit?: string } | null> {
     try {
-      const res = await fetch(`${this.baseUrl}/healthz`, { cache: 'no-store' });
-      if (!res.ok) return null;
-      return (await res.json()) as { status: string; version?: string; commit?: string };
+      return await upstreamJson<{ status: string; version?: string; commit?: string }>({
+        service: 'WatchTalk',
+        baseUrl: this.baseUrl,
+        path: '/healthz',
+        timeoutMs: Math.min(this.timeoutMs, 3000),
+        retries: 0,
+      });
     } catch {
       return null;
     }
   }
 
   async listUsers(): Promise<WatchTalkTenant[]> {
-    const data = await this.request<{ users?: WatchTalkTenant[] }>('/api/admin/users');
-    return data.users || [];
+    return tenantsCache.get(async () => {
+      const data = await this.request<{ users?: WatchTalkTenant[] }>('/api/admin/users');
+      return data.users || [];
+    });
   }
 
   async upsertUser(
@@ -113,7 +121,7 @@ export class WatchTalkAdminClient {
       clear_eluvix_api_key?: boolean;
       eluvix_tier?: string;
       eluvix_memory_on?: boolean;
-    }
+    },
   ): Promise<WatchTalkTenant> {
     const uid = sanitizeWatchUserId(username);
     return this.request<WatchTalkTenant>(`/api/admin/users/${encodeURIComponent(uid)}`, {

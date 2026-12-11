@@ -1,47 +1,62 @@
-import { NextResponse } from 'next/server';
+import { errorResponse, jsonError, jsonOk } from '@/lib/api';
+import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
-import { assertUserCanEnrollDevice } from '@/lib/quarantine';
-import { sanitizePublicError } from '@/lib/security';
+import { assertUserCanEnrollDevice, withEnrollmentLock } from '@/lib/quarantine';
+import { extractClientIp, mutationLimiter } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
+export async function POST(req: Request) {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!user) return jsonError('Unauthorized', 401);
   if (!cfg.allowDeviceRegistration && !user.isAdmin) {
-    return NextResponse.json({ error: 'Device self-registration is disabled.' }, { status: 403 });
+    return jsonError('Device self-registration is disabled.', 403);
   }
-
-  if (!cfg.headscaleApiKey) {
-    return NextResponse.json({ error: 'Headscale API key not configured' }, { status: 503 });
+  if (!cfg.headscaleApiKey) return jsonError('Headscale API key not configured', 503);
+  const ip = extractClientIp(req, cfg.trustedProxies);
+  const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
+  if (!mut.allowed) {
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
+    );
   }
 
   try {
-    const hs = new HeadscaleClient(cfg);
-    const gate = await assertUserCanEnrollDevice(hs, cfg, user, {
-      includeUnusedPreAuthKeys: true,
+    const result = await withEnrollmentLock(user.username, async () => {
+      const hs = new HeadscaleClient(cfg);
+      const gate = await assertUserCanEnrollDevice(hs, cfg, user, { includeUnusedPreAuthKeys: true });
+      if (!gate.ok) return { gate };
+      const key = await hs.createPreAuthKey({
+        user: user.username,
+        reusable: false,
+        ephemeral: false,
+        ttlMinutes: 30,
+      });
+      return { key };
     });
-    if (!gate.ok) {
-      return NextResponse.json({ error: gate.error }, { status: gate.status });
-    }
-    const key = await hs.createPreAuthKey({
-      user: user.username,
-      reusable: false,
-      ephemeral: false,
-      ttlMinutes: 30,
-    });
+    if ('gate' in result && result.gate) return jsonError(result.gate.error, result.gate.status);
+    const key = result.key!;
     const command = `tailscale up --login-server ${cfg.headscalePublicUrl} --authkey ${key.key}`;
-    return NextResponse.json(
-      { key, command, loginServer: cfg.headscalePublicUrl },
-      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'preauth.mint', target: key.id, detail: { phoneKey: true } },
+      cfg,
     );
+    return jsonOk({ key, command, loginServer: cfg.headscalePublicUrl }, 201);
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Failed to mint Headscale key') },
-      { status: 502 }
+    auditFromRequest(
+      req,
+      ip,
+      { actor: user.username, action: 'preauth.mint', outcome: 'failure', detail: { phoneKey: true } },
+      cfg,
     );
+    return errorResponse(err, 'Failed to mint Headscale key', { status: 502, req });
   }
 }

@@ -1,0 +1,9 @@
+# Default owner for everything in the repo.
+* @joshuacox
+
+# Areas where a second look matters most (access control, deployment).
+/src/lib/ @joshuacox
+/src/app/api/ @joshuacox
+/plugins/ @joshuacox
+/deploy/ @joshuacox
+/.github/ @joshuacox

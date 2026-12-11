@@ -6,12 +6,7 @@ import { assertSecureLdapUrl, loadConfig } from '../config';
 import type { HeadscaleClient } from '../headscale';
 import { LdapDirectoryClient, validateSshPublicKey } from '../ldap';
 import { compileHeadscaleAclPolicy } from '../policy';
-import {
-  assertUserCanEnrollDevice,
-  isNodeQuarantined,
-  upsertQuarantineRecord,
-  userReleaseTag,
-} from '../quarantine';
+import { assertUserCanEnrollDevice, isNodeQuarantined, upsertQuarantineRecord, userReleaseTag } from '../quarantine';
 import { SlidingWindowRateLimiter, verifyCsrfOrigin } from '../security';
 import {
   buildSessionCookieOptions,
@@ -26,7 +21,7 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
     const cfg = { publicUrl: 'https://portal.axonwall.com' };
 
     expect(
-      verifyCsrfOrigin(new Request('https://portal.axonwall.com/api/decks/register', { method: 'POST' }), cfg)
+      verifyCsrfOrigin(new Request('https://portal.axonwall.com/api/decks/register', { method: 'POST' }), cfg),
     ).toEqual({ ok: false, status: 403, error: 'Missing Origin header' });
 
     expect(
@@ -36,8 +31,8 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
           headers: { origin: 'https://evil.axonwall.com', 'content-type': 'application/json' },
           body: '{"key":"mkey:' + 'a'.repeat(64) + '"}',
         }),
-        cfg
-      )
+        cfg,
+      ),
     ).toEqual({ ok: false, status: 403, error: 'Origin mismatch' });
 
     expect(
@@ -51,8 +46,8 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
           },
           body: '{}',
         }),
-        cfg
-      )
+        cfg,
+      ),
     ).toEqual({ ok: false, status: 403, error: 'Cross-origin request blocked' });
 
     expect(
@@ -66,17 +61,17 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
           },
           body: '{"key":"mkey:' + 'a'.repeat(64) + '"}',
         }),
-        cfg
-      )
+        cfg,
+      ),
     ).toEqual({ ok: false, status: 415, error: 'Content-Type must be application/json' });
   });
 
   it('allows same-origin JSON requests, empty-body POSTs, and GET requests', () => {
     const cfg = { publicUrl: 'https://portal.axonwall.com' };
 
-    expect(
-      verifyCsrfOrigin(new Request('https://evil.axonwall.com/api/health', { method: 'GET' }), cfg)
-    ).toEqual({ ok: true });
+    expect(verifyCsrfOrigin(new Request('https://evil.axonwall.com/api/health', { method: 'GET' }), cfg)).toEqual({
+      ok: true,
+    });
 
     expect(
       verifyCsrfOrigin(
@@ -84,8 +79,8 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
           method: 'POST',
           headers: { origin: 'https://portal.axonwall.com', 'sec-fetch-site': 'same-origin' },
         }),
-        cfg
-      )
+        cfg,
+      ),
     ).toEqual({ ok: true });
 
     expect(
@@ -99,8 +94,8 @@ describe('DeckNexus CSRF & Content-Type origin verification', () => {
           },
           body: '{"key":"x"}',
         }),
-        cfg
-      )
+        cfg,
+      ),
     ).toEqual({ ok: true });
   });
 });
@@ -131,9 +126,7 @@ describe('SSH key, LDAP transport, and reserved group hardening', () => {
 
   it('rejects ANSI/control characters in SSH key comments', () => {
     const validPayload = 'A'.repeat(68);
-    expect(() =>
-      validateSshPublicKey(`ssh-ed25519 ${validPayload} \x1b[31mred`)
-    ).toThrow(/control characters/i);
+    expect(() => validateSshPublicKey(`ssh-ed25519 ${validPayload} \x1b[31mred`)).toThrow(/control characters/i);
   });
 
   it('enforces ldaps:// for non-loopback LDAP URLs while allowing localhost ldap://', () => {
@@ -201,7 +194,7 @@ describe('Quarantine persistence, Headscale v0.29 release tags, and enrollment q
           status: 'released',
           updatedAt: '2026-12-09T00:00:00Z',
         },
-      ]
+      ],
     );
 
     const releaseTag = userReleaseTag('jvl');
@@ -230,7 +223,7 @@ describe('Quarantine persistence, Headscale v0.29 release tags, and enrollment q
           status: 'quarantined',
           updatedAt: '2026-12-09T00:00:00Z',
         },
-        cfg
+        cfg,
       );
 
       const quarantinedNode = {
@@ -264,9 +257,7 @@ describe('Quarantine persistence, Headscale v0.29 release tags, and enrollment q
       expect(qCheck).toMatchObject({ ok: false, status: 403 });
 
       const cleanHs = {
-        listNodes: vi.fn(async () => [
-          { ...quarantinedNode, id: '8', user: 'jvl', forcedTags: [] },
-        ]),
+        listNodes: vi.fn(async () => [{ ...quarantinedNode, id: '8', user: 'jvl', forcedTags: [] }]),
         listPreAuthKeys: vi.fn(async () => [
           {
             id: 'k1',

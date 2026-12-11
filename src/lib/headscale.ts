@@ -1,4 +1,8 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
+import { TtlCache, upstreamJson } from './http';
+import { sanitizeHeadscaleUsername } from './ident';
+
+export { sanitizeHeadscaleUsername } from './ident';
 
 export interface HeadscaleUser {
   id: string;
@@ -56,62 +60,46 @@ export function extractNodeRegistrationKey(rawInput: string): string {
   return candidate;
 }
 
-export function sanitizeHeadscaleUsername(raw: string): string {
-  const norm = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (!norm || norm.length > 63) {
-    throw new Error('Invalid Headscale username');
-  }
-  return norm;
+const nodesCache = new TtlCache<HeadscaleNode[]>(5_000);
+const usersCache = new TtlCache<HeadscaleUser[]>(5_000);
+
+export function invalidateHeadscaleCaches(): void {
+  nodesCache.invalidate();
+  usersCache.invalidate();
 }
 
 export class HeadscaleClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly timeoutMs: number;
 
   constructor(cfg: DeckNexusConfig = loadConfig()) {
     this.baseUrl = cfg.headscaleApiUrl.replace(/\/+$/, '');
     this.apiKey = cfg.headscaleApiKey;
+    this.timeoutMs = cfg.upstreamTimeoutMs;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!this.apiKey) {
       throw new Error('Headscale API key is not configured (DECKNEXUS_HEADSCALE_API_KEY)');
     }
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-      cache: 'no-store',
+    return upstreamJson<T>({
+      service: 'Headscale',
+      baseUrl: this.baseUrl,
+      path,
+      init,
+      authHeader: `Bearer ${this.apiKey}`,
+      timeoutMs: this.timeoutMs,
     });
-    const text = await res.text();
-    let parsed: unknown = {};
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = { raw: text };
-      }
-    }
-    if (!res.ok) {
-      const msg =
-        typeof parsed === 'object' && parsed && 'message' in parsed
-          ? String((parsed as { message: unknown }).message)
-          : text || `Headscale HTTP ${res.status}`;
-      throw new Error(`Headscale API error (${res.status}): ${msg}`);
-    }
-    return parsed as T;
   }
 
   async listUsers(): Promise<HeadscaleUser[]> {
+    return usersCache.get(() => this.listUsersUncached());
+  }
+
+  private async listUsersUncached(): Promise<HeadscaleUser[]> {
     const data = await this.request<{ users?: Array<{ id?: string | number; name?: string; createdAt?: string }> }>(
-      '/api/v1/user'
+      '/api/v1/user',
     );
     return (data.users || []).map((u) => ({
       id: String(u.id ?? ''),
@@ -129,7 +117,7 @@ export class HeadscaleClient {
       {
         method: 'POST',
         body: JSON.stringify({ name }),
-      }
+      },
     );
     return {
       id: String(created.user?.id ?? ''),
@@ -139,6 +127,11 @@ export class HeadscaleClient {
   }
 
   async listNodes(user?: string): Promise<HeadscaleNode[]> {
+    if (!user) return nodesCache.get(() => this.listNodesUncached());
+    return this.listNodesUncached(user);
+  }
+
+  private async listNodesUncached(user?: string): Promise<HeadscaleNode[]> {
     const query = user ? `?user=${encodeURIComponent(sanitizeHeadscaleUsername(user))}` : '';
     let data: { nodes?: Array<Record<string, unknown>> };
     try {
@@ -173,7 +166,7 @@ export class HeadscaleClient {
     const key = extractNodeRegistrationKey(rawKeyOrCommand);
     const data = await this.request<{ node?: Record<string, unknown> }>(
       `/api/v1/node/register?user=${encodeURIComponent(user.name)}&key=${encodeURIComponent(key)}`,
-      { method: 'POST' }
+      { method: 'POST' },
     );
     const n = data.node || {};
     return {
@@ -191,6 +184,7 @@ export class HeadscaleClient {
   async deleteNode(nodeId: string): Promise<void> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
     await this.request(`/api/v1/node/${nodeId}`, { method: 'DELETE' });
+    invalidateHeadscaleCaches();
   }
 
   async renameNode(nodeId: string, newName: string): Promise<void> {
@@ -203,26 +197,25 @@ export class HeadscaleClient {
       .slice(0, 63);
     if (!clean) throw new Error('Invalid device name');
     await this.request(`/api/v1/node/${nodeId}/rename/${encodeURIComponent(clean)}`, { method: 'POST' });
+    invalidateHeadscaleCaches();
   }
 
   async expireNode(nodeId: string): Promise<void> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
     await this.request(`/api/v1/node/${nodeId}/expire`, { method: 'POST' });
+    invalidateHeadscaleCaches();
   }
 
   async setNodeTags(nodeId: string, tags: string[]): Promise<void> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
     const cleanTags = Array.from(
-      new Set(
-        tags
-          .map((t) => t.trim().toLowerCase())
-          .filter((t) => /^tag:[a-z0-9-]+$/.test(t))
-      )
+      new Set(tags.map((t) => t.trim().toLowerCase()).filter((t) => /^tag:[a-z0-9-]+$/.test(t))),
     );
     await this.request(`/api/v1/node/${nodeId}/tags`, {
       method: 'POST',
       body: JSON.stringify({ tags: cleanTags }),
     });
+    invalidateHeadscaleCaches();
   }
 
   async createPreAuthKey(opts: {
@@ -262,7 +255,7 @@ export class HeadscaleClient {
   async listPreAuthKeys(rawUser: string): Promise<HeadscalePreAuthKey[]> {
     const user = await this.ensureUser(rawUser);
     const data = await this.request<{ preAuthKeys?: Array<Record<string, unknown>> }>(
-      `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`
+      `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`,
     );
     return (data.preAuthKeys || []).map((k) => ({
       id: String(k.id ?? ''),
@@ -275,6 +268,14 @@ export class HeadscaleClient {
       createdAt: typeof k.createdAt === 'string' ? k.createdAt : undefined,
       aclTags: Array.isArray(k.aclTags) ? k.aclTags.map(String) : [],
     }));
+  }
+
+  async expirePreAuthKey(keyId: string): Promise<void> {
+    if (!/^\d+$/.test(keyId)) throw new Error('Invalid pre-auth key ID');
+    await this.request(`/api/v1/preauthkey/expire`, {
+      method: 'POST',
+      body: JSON.stringify({ id: keyId }),
+    });
   }
 
   async listRoutes(): Promise<HeadscaleRoute[]> {
