@@ -13,17 +13,20 @@
     "domain": {
       "type": "string",
       "default": "portal.axonwall.local",
-      "description": "Public hostname serving the DeckNexus portal (e.g. portal.example.com)."
+      "description": "Public hostname serving the DeckNexus portal (e.g. portal.example.com).",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
     },
     "headscalePublicUrl": {
       "type": "string",
       "default": "https://mesh.axonwall.local",
-      "description": "Public Headscale coordination URL displayed in tailscale up commands."
+      "description": "Public Headscale coordination URL displayed in tailscale up commands.",
+      "pattern": "^https?://[^\\s]+$"
     },
     "headscaleApiUrl": {
       "type": "string",
       "default": "http://127.0.0.1:8080",
-      "description": "Internal Headscale REST API endpoint."
+      "description": "Internal Headscale REST API endpoint.",
+      "pattern": "^https?://[^\\s]+$"
     },
     "listenPort": {
       "type": "integer",
@@ -39,11 +42,13 @@
     },
     "tlsCertPath": {
       "type": "string",
-      "default": "/etc/caddy/certs/decknexus-origin.crt"
+      "default": "/etc/caddy/certs/decknexus-origin.crt",
+      "pattern": "^/[a-zA-Z0-9._/-]+$"
     },
     "tlsKeyPath": {
       "type": "string",
-      "default": "/etc/caddy/certs/decknexus-origin.key"
+      "default": "/etc/caddy/certs/decknexus-origin.key",
+      "pattern": "^/[a-zA-Z0-9._/-]+$"
     },
     "allowSignup": {
       "type": "boolean",
@@ -81,5 +86,6 @@
       "default": true,
       "description": "Allow inbound HTTPS (TCP 443) to the portal from WAN."
     }
-  }
+  },
+  "additionalProperties": false
 }
