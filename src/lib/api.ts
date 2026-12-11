@@ -35,11 +35,11 @@ export type ParseBodyResult<T> =
  * Parse a JSON request body with a byte cap and a (strict) zod schema.
  * Empty body is treated as {} when allowEmpty is set (action-style POSTs).
  */
-export async function parseJsonBody<T>(
+export async function parseJsonBody<S extends z.ZodTypeAny>(
   req: Request,
-  schema: z.ZodType<T>,
+  schema: S,
   opts: { maxBytes?: number; allowEmpty?: boolean; invalidMessage?: string } = {}
-): Promise<ParseBodyResult<T>> {
+): Promise<ParseBodyResult<z.output<S>>> {
   const maxBytes = opts.maxBytes ?? 16_384;
   const declared = Number(req.headers.get('content-length') || '0');
   if (Number.isFinite(declared) && declared > maxBytes) {
