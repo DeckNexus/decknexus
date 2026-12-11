@@ -33,6 +33,45 @@ previously unreleased F-01..F-09 security remediation (`9e383ec`).
   `additionalProperties: false` in the config schema.
 - `SECURITY.md`, `CONTRIBUTING.md`, issue/PR templates, `CODEOWNERS`.
 
+### Integration
+
+- Single audit writer/reader (`src/lib/audit.ts`) for every route,
+  including invite/reset/routes/bulk/access-request events; admin audit
+  viewer reads the same log.
+- Config schema now validates and exposes the DNS, webhook, token-state,
+  and invite/reset TTL variables; Slice C libraries consume parsed
+  config instead of reading `process.env` directly.
+- Notification call sites wired: `device.new` (registration),
+  `device.quarantined`/`device.blocked`, `acl.changed` after successful
+  policy sync, `watch.pairing_complete` on newly detected paired
+  devices, and a periodic device key-expiry notifier (7d/1d) with
+  on-disk de-duplication.
+- UI/API contracts aligned end-to-end: pre-auth revoke, invite form
+  (username + optional email) with `/invite?token=` accept page,
+  password reset by username or email with `/password-reset?token=`
+  completion page, signup consuming invite tokens, admin user
+  disable/enable/reset actions, current-session listing + revoke-all,
+  step-up password prompt with single retry on
+  `403 step_up_required`, policy-diff rendering against the real
+  response shape, readiness endpoint (`/api/health/readiness`) in the
+  status page and degraded banner, ACL simulator panel on the groups
+  page, and Routes nav/exit-node discovery for non-admins (approval
+  stays admin-only).
+- Biome lint/format scope widened to `src/**`; all lint errors fixed.
+
+### Known limitations / deferred
+
+- Standalone admin password hashing uses scrypt, not argon2id.
+- Breached-password screening is a local denylist, not a k-anonymity
+  lookup service.
+- Axonwall plugin install hook is documented, not built; the appliance
+  performs the install steps out-of-band.
+- TOTP/WebAuthn MFA is a follow-on; step-up re-auth shipped instead.
+- Eluvix memory export/clear and WatchTalk device rename have no
+  upstream API; the UI states this rather than offering dead controls.
+- Live-unverified against real Headscale/LDAP/WatchTalk/Eluvix, Docker
+  image build, and the tag-triggered signing pipeline.
+
 ### Changed
 
 - systemd unit: `StateDirectory`, config-validation `ExecStartPre`,

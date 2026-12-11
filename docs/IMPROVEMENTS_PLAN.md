@@ -1,9 +1,22 @@
 # DeckNexus — Improvements Plan I: Silent Failures, Surfaced Backend, Portal Completeness
 
-**Status:** Decisions taken 2026-12-11 — §11 answered with the recommended
-defaults on all eight questions (Q1–Q8), with direction to implement the
-whole plan at once rather than batch-by-batch. Implementation in progress
-on `feat/improvements-plan-i`.
+**Status:** Implemented 2026-12-11 on `feat/improvements-plan-i` — §11
+answered with the recommended defaults on all eight questions (Q1–Q8),
+whole plan implemented at once in four slices (WS1/WS2 backend, WS3/WS4
+UI, WS4 API surface, WS5/WS6 platform) plus an integration pass unifying
+the audit writer/reader, config schema, notification call sites, and
+UI/API contracts. Version bumped to 0.2.0. Honest deferred list:
+standalone password hashing is scrypt, not argon2id (no native dep;
+format prefix leaves room); breached-password screening is a local
+denylist, not a k-anonymity service; the Axonwall plugin install hook is
+documented as appliance out-of-band steps, not built; TOTP/WebAuthn MFA
+is a follow-on (step-up re-auth shipped); Eluvix memory export/clear and
+WatchTalk device rename have no upstream API, so the UI says so instead
+of offering dead controls. Live-unverified: real Headscale/LDAP/
+WatchTalk/Eluvix behavior (route approval endpoint shape, LDAP
+shadowExpire disable, RFC 3062 password modify, StartTLS/CA), Docker
+image build (no Docker in the sandbox), and the release signing pipeline
+until a tag is cut.
 **Baseline:** `DeckNexus/decknexus` `main` @ `9e383ec` ("fix(security):
 remediate audit findings F-01 through F-09 and harden deployment", pushed
 2026-12-09, unreleased; latest release v0.1.0, 2026-12-07). Reviewed
