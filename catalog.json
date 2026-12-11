@@ -9,7 +9,9 @@
       "category": "extension",
       "cliBinaries": [],
       "defaultEnabled": false,
-      "dependencies": [],
+      "dependencies": [
+        "headscale"
+      ],
       "description": "DeckNexus — Standalone Next.js self-service portal for Headscale (dependent on Headscale) with deep Axonwall OpenLDAP user/group integration, custom domain routing, and group-based firewall ACL sync.",
       "env": {
         "DECKNEXUS_ENV_FILE": "/etc/axonwall/decknexus/decknexus.env"
@@ -75,7 +77,7 @@
       "systemdUnits": [
         "decknexus.service"
       ],
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "decknexus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DeckNexus \u2014 Cyberpunk self-service portal for Headscale with deep Axonwall OpenLDAP & group-based firewall access integration.",
   "scripts": {
