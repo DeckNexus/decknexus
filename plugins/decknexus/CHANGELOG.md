@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.2.0 - 2026-12-11
+
 - Declares the Headscale plugin dependency in the manifest.
 - Compiler reports invalid DesiredState values through the warnings
   channel instead of silently substituting defaults; validates
