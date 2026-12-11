@@ -1,10 +1,9 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { z } from 'zod';
 import { loadConfig, type DeckNexusConfig } from './config';
-import { HeadscaleClient, sanitizeHeadscaleUsername, type HeadscaleNode } from './headscale';
+import { HeadscaleClient, type HeadscaleNode } from './headscale';
+import { sanitizeHeadscaleUsername, userReleaseTagFor } from './ident';
 import type { SessionUser } from './session';
+import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
 
 export const QuarantineStatusSchema = z.enum(['quarantined', 'blocked', 'released']);
 export type QuarantineStatus = z.infer<typeof QuarantineStatusSchema>;
@@ -16,7 +15,6 @@ export const QuarantineRecordSchema = z.object({
   status: QuarantineStatusSchema,
   updatedAt: z.string(),
 });
-
 export type QuarantineRecord = z.infer<typeof QuarantineRecordSchema>;
 
 const QuarantineFileSchema = z.object({
@@ -24,16 +22,13 @@ const QuarantineFileSchema = z.object({
   records: z.record(z.string(), QuarantineRecordSchema).default({}),
 });
 
-let stateLock: Promise<unknown> = Promise.resolve();
-
 export function withDeviceStateLock<T>(fn: () => Promise<T>): Promise<T> {
-  const next = stateLock.then(fn, fn);
-  stateLock = next.catch(() => undefined);
-  return next;
+  return withKeyedLock('device-state', fn);
 }
 
+/** Tag-safe, injective release tag (plan §4.5). Plain names unchanged. */
 export function userReleaseTag(username: string): string {
-  return `tag:user-${sanitizeHeadscaleUsername(username)}`.slice(0, 63);
+  return userReleaseTagFor(username);
 }
 
 export function isNodeQuarantined(node: HeadscaleNode, record?: QuarantineRecord): boolean {
@@ -47,9 +42,7 @@ export function effectiveNodeOwner(node: HeadscaleNode, record?: QuarantineRecor
   if (record?.originalOwner && (!rawUser || rawUser === 'tagged-devices')) {
     return record.originalOwner.trim().toLowerCase();
   }
-  if (!rawUser || rawUser === 'tagged-devices') {
-    return rawUser;
-  }
+  if (!rawUser || rawUser === 'tagged-devices') return rawUser;
   try {
     return sanitizeHeadscaleUsername(rawUser);
   } catch {
@@ -57,30 +50,23 @@ export function effectiveNodeOwner(node: HeadscaleNode, record?: QuarantineRecor
   }
 }
 
+/** Fail-closed: ENOENT = empty, corrupt/unreadable throws StateLoadError. */
 export async function loadQuarantineMap(
   cfg: DeckNexusConfig = loadConfig()
 ): Promise<Record<string, QuarantineRecord>> {
-  try {
-    const raw = await fs.readFile(cfg.deviceStatePath, 'utf8');
-    const parsed = QuarantineFileSchema.parse(JSON.parse(raw));
-    return parsed.records;
-  } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT') {
-      return {};
-    }
-    throw err;
-  }
+  const data = await loadJsonState(cfg.deviceStatePath, QuarantineFileSchema, {
+    version: 1 as const,
+    records: {},
+  });
+  return data.records;
 }
 
 async function saveQuarantineMap(
   records: Record<string, QuarantineRecord>,
-  cfg: DeckNexusConfig = loadConfig()
+  cfg: DeckNexusConfig
 ): Promise<void> {
   const validated = QuarantineFileSchema.parse({ version: 1, records });
-  await fs.mkdir(path.dirname(cfg.deviceStatePath), { recursive: true, mode: 0o750 });
-  const tmpPath = `${cfg.deviceStatePath}.tmp.${process.pid}.${crypto.randomUUID()}`;
-  await fs.writeFile(tmpPath, JSON.stringify(validated, null, 2) + '\n', { mode: 0o640 });
-  await fs.rename(tmpPath, cfg.deviceStatePath);
+  await saveJsonState(cfg.deviceStatePath, validated);
 }
 
 export async function upsertQuarantineRecord(
@@ -109,36 +95,35 @@ export async function removeQuarantineRecord(
   });
 }
 
+/**
+ * Enrollment gate. Fail-closed on state/upstream errors (throws; callers
+ * map to 503/502) — a degraded read must never look like "not quarantined"
+ * or "zero unused keys" (plan §4.2). Serialized per user so gate+mint
+ * cannot race past the device cap when the caller uses withEnrollmentLock.
+ */
 export async function assertUserCanEnrollDevice(
   hs: HeadscaleClient,
   cfg: DeckNexusConfig,
   user: SessionUser,
   opts: { includeUnusedPreAuthKeys: boolean }
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  if (user.isAdmin) {
-    return { ok: true };
-  }
-
+  if (user.isAdmin) return { ok: true };
   const owner = sanitizeHeadscaleUsername(user.username);
-  const [allNodes, qMap] = await Promise.all([
-    hs.listNodes(),
-    loadQuarantineMap(cfg).catch(() => ({} as Record<string, QuarantineRecord>)),
-  ]);
+  const [allNodes, qMap] = await Promise.all([hs.listNodes(), loadQuarantineMap(cfg)]);
 
   const ownedNodes = allNodes.filter((n) => effectiveNodeOwner(n, qMap[n.id]) === owner);
   if (ownedNodes.some((n) => isNodeQuarantined(n, qMap[n.id]))) {
     return {
       ok: false,
       status: 403,
-      error:
-        'Device enrollment is suspended while one of your devices is quarantined. Contact an administrator.',
+      error: 'Device enrollment is suspended while one of your devices is quarantined. Contact an administrator.',
     };
   }
 
   let activeUnusedPreAuthKeys = 0;
   if (opts.includeUnusedPreAuthKeys) {
     const now = Date.now();
-    const keys = await hs.listPreAuthKeys(user.username).catch(() => []);
+    const keys = await hs.listPreAuthKeys(user.username); // throws -> fail closed
     activeUnusedPreAuthKeys = keys.filter(
       (k) => !k.used && (!k.expiration || Date.parse(k.expiration) > now)
     ).length;
@@ -151,6 +136,36 @@ export async function assertUserCanEnrollDevice(
       error: `Device limit reached (${cfg.maxDevicesPerUser} max devices including active unused keys). Remove an old deck first.`,
     };
   }
-
   return { ok: true };
+}
+
+export function withEnrollmentLock<T>(username: string, fn: () => Promise<T>): Promise<T> {
+  return withKeyedLock(`enroll:${username.trim().toLowerCase()}`, fn);
+}
+
+/**
+ * Verify-after-write for quarantine (plan §4.5): compare records against
+ * live node tags; returns drift descriptions (empty = consistent).
+ */
+export function quarantineDrift(
+  nodes: HeadscaleNode[],
+  qMap: Record<string, QuarantineRecord>
+): string[] {
+  const drift: string[] = [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const rec of Object.values(qMap)) {
+    const node = byId.get(rec.nodeId);
+    if (!node) {
+      if (rec.status !== 'released') drift.push(`node ${rec.nodeId}: record ${rec.status} but node missing`);
+      continue;
+    }
+    const tags = [...node.forcedTags, ...node.validTags].map((t) => t.toLowerCase());
+    if ((rec.status === 'quarantined' || rec.status === 'blocked') && !tags.includes('tag:quarantined')) {
+      drift.push(`node ${rec.nodeId}: record ${rec.status} but tag:quarantined missing on node`);
+    }
+    if (rec.status === 'released' && tags.includes('tag:quarantined')) {
+      drift.push(`node ${rec.nodeId}: record released but tag:quarantined still on node`);
+    }
+  }
+  return drift;
 }

@@ -1,108 +1,79 @@
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
+import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { LdapDirectoryClient } from '@/lib/ldap';
-import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
+import { LdapDirectoryClient, sshKeyFingerprint } from '@/lib/ldap';
+import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
-const SshKeysUpdateSchema = z.object({
-  currentPassword: z.string().min(1).max(256),
-  keys: z.array(z.string().max(4096)).max(20),
-});
+const SshKeysUpdateSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    keys: z.array(z.string().max(4096)).max(20),
+  })
+  .strict();
 
 export async function GET() {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg);
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  if (user.authMode !== 'ldap') {
-    return NextResponse.json(
-      { error: 'SSH key management requires LDAP authentication mode.' },
-      { status: 400 }
-    );
-  }
-
+  if (!user) return jsonError('Unauthorized', 401);
+  if (user.authMode !== 'ldap') return jsonError('SSH key management requires LDAP authentication mode.', 400);
   try {
-    const ldap = new LdapDirectoryClient(cfg);
-    const keys = await ldap.getUserSshKeys(user.username);
-    return NextResponse.json({ keys }, { headers: { 'Cache-Control': 'no-store' } });
+    const keys = await new LdapDirectoryClient(cfg).getUserSshKeys(user.username);
+    return jsonOk({
+      keys,
+      fingerprints: keys.map((k) => {
+        try {
+          return sshKeyFingerprint(k);
+        } catch {
+          return '';
+        }
+      }),
+    });
   } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Failed to load SSH keys') },
-      { status: 500 }
-    );
+    return errorResponse(err, 'Failed to load SSH keys', { status: 502 });
   }
 }
 
 export async function PUT(req: Request) {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  if (!user) return jsonError('Unauthorized', 401);
   if (!cfg.allowSshKeyManagement) {
-    return NextResponse.json(
-      { error: 'Self-service SSH key management is disabled by administrator policy.' },
-      { status: 403 }
-    );
+    return jsonError('Self-service SSH key management is disabled by administrator policy.', 403);
   }
-  if (user.authMode !== 'ldap') {
-    return NextResponse.json(
-      { error: 'SSH key management requires LDAP authentication mode.' },
-      { status: 400 }
-    );
-  }
+  if (user.authMode !== 'ldap') return jsonError('SSH key management requires LDAP authentication mode.', 400);
+  const parsed = await parseJsonBody(req, SshKeysUpdateSchema, {
+    maxBytes: 65_536,
+    invalidMessage: 'Current password and { keys: string[] } (max 20) are required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg.trustedProxies);
   const limitKey = `ssh:${ip}:${user.username.toLowerCase()}`;
-  const limitCheck = credentialMutationLimiter.check(limitKey);
-  if (!limitCheck.allowed) {
-    return NextResponse.json(
-      { error: 'Too many SSH key update attempts. Please wait before trying again.' },
-      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } }
-    );
-  }
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-
-  const parsed = SshKeysUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Current password and { keys: string[] } (max 20) are required.' },
-      { status: 400 }
-    );
+  const res = credentialMutationLimiter.reserve(limitKey);
+  if (!res.allowed) {
+    return jsonError('Too many SSH key update attempts. Please wait before trying again.', 429, {}, { 'Retry-After': String(res.retryAfterSeconds) });
   }
 
   try {
-    const ldap = new LdapDirectoryClient(cfg);
-    const saved = await ldap.setUserSshKeys(
+    const saved = await new LdapDirectoryClient(cfg).setUserSshKeys(
       user.username,
       parsed.data.keys,
       parsed.data.currentPassword
     );
     credentialMutationLimiter.reset(limitKey);
-    return NextResponse.json({ ok: true, keys: saved }, { headers: { 'Cache-Control': 'no-store' } });
+    auditFromRequest(req, ip, { actor: user.username, action: 'auth.ssh_keys_update', detail: { count: saved.length } }, cfg);
+    return jsonOk({ ok: true, keys: saved, fingerprints: saved.map((k) => sshKeyFingerprint(k)) });
   } catch (err) {
-    credentialMutationLimiter.recordFailure(limitKey);
+    auditFromRequest(req, ip, { actor: user.username, action: 'auth.ssh_keys_update', outcome: 'failure' }, cfg);
     const rawMsg = err instanceof Error ? err.message : '';
-    if (rawMsg.includes('verification failed')) {
-      return NextResponse.json({ error: 'Current password verification failed' }, { status: 401 });
-    }
-    const isValidation =
-      /SSH|key|Invalid|Maximum|empty|exceeds|User entry not found/i.test(rawMsg);
-    return NextResponse.json(
-      {
-        error: sanitizePublicError(err, 'Failed to update SSH keys', {
-          allowSafeValidation: isValidation,
-        }),
-      },
-      { status: isValidation ? 400 : 500 }
-    );
+    if (rawMsg.includes('verification failed')) return jsonError('Current password verification failed', 401);
+    const isValidation = /SSH|key|Invalid|Maximum|empty|exceeds|User entry not found|algorithm|RSA|curve/i.test(rawMsg);
+    return errorResponse(err, 'Failed to update SSH keys', {
+      status: isValidation ? 400 : 502,
+      req,
+      allowSafeValidation: isValidation,
+    });
   }
 }
