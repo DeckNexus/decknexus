@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
 /**
  * validate-catalog.mjs — validate every plugin.json in this repo and
  * regenerate catalog.json.
@@ -37,7 +38,6 @@
  * but it is NOT included in catalog.json.
  */
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,13 +49,11 @@ const CATALOG_PATH = path.join(REPO_ROOT, 'catalog.json');
 // Monorepo core roles (stay in axonwall/axonwall; never in this catalog).
 // A dependency on one of these is allowed — the core plugin exists, just
 // not in this repo. See docs/plugin-contract.md.
-const CORE_IDS = new Set([
-  'core-firewall',
-  'core-nas',
-  'core-k3s',
-  'core-virt',
-  'core-vigilante',
-]);
+// Plugins provided by the official Axonwall catalog (not this repo, not
+// core roles) that entries here may legitimately depend on.
+export const EXTERNAL_IDS = new Set(['headscale']);
+
+const CORE_IDS = new Set(['core-firewall', 'core-nas', 'core-k3s', 'core-virt', 'core-vigilante']);
 
 // The exact field set the Go manifest reader accepts. Anything else is
 // rejected (DisallowUnknownFields), so a typo'd field fails loudly.
@@ -96,18 +94,22 @@ const DEBIAN_ARCH_RE = /^[a-z0-9][a-z0-9-]*$/;
 const OS_VALUES = new Set(['debian', 'alpine', 'arch']);
 const LDAP_ROLES = new Set(['admin', 'operator', 'readonly', 'vigil']);
 
+/** @param {string[]} errors @param {string} message */
 function fail(errors, message) {
   errors.push(message);
 }
 
+/** @param {unknown} v @returns {v is Record<string, any>} */
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+/** @param {unknown} v @returns {v is string[]} */
 function isStringArray(v) {
   return Array.isArray(v) && v.every((x) => typeof x === 'string');
 }
 
+/** @param {Record<string, any>} obj @param {Set<string>} allowed @param {string} where @param {string[]} errors */
 function checkUnknownFields(obj, allowed, where, errors) {
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) {
@@ -116,6 +118,7 @@ function checkUnknownFields(obj, allowed, where, errors) {
   }
 }
 
+/** @param {unknown} val @returns {boolean} */
 function isValidHttpUrl(val) {
   if (typeof val !== 'string' || !val || /\s/.test(val)) return false;
   try {
@@ -126,17 +129,20 @@ function isValidHttpUrl(val) {
   }
 }
 
+/** @param {unknown} val @returns {boolean} */
 function isValidRelativeArchivePath(val) {
   if (typeof val !== 'string' || !val || val.startsWith('/') || val.includes('\\') || /\s/.test(val)) return false;
   const segments = val.split('/');
   return !segments.some((seg) => seg === '' || seg === '..' || seg === '.');
 }
 
+/** @param {unknown} val @returns {boolean} */
 function isValidBinDir(val) {
   if (typeof val !== 'string' || !val || val.startsWith('/') || val.includes('\\')) return false;
   return !val.split('/').some((seg) => seg === '' || seg === '..');
 }
 
+/** @param {unknown} oses @param {string} where @param {string[]} errors */
 function validateOses(oses, where, errors) {
   if (oses === undefined) return;
   if (!Array.isArray(oses)) {
@@ -149,6 +155,7 @@ function validateOses(oses, where, errors) {
   if (new Set(oses).size !== oses.length) fail(errors, `${where}: oses entries must be unique`);
 }
 
+/** @param {unknown} sha @param {string} where @param {string[]} errors */
 function validateSha256(sha, where, errors) {
   if (typeof sha !== 'string') {
     fail(errors, `${where}: sha256 must be a string`);
@@ -156,7 +163,10 @@ function validateSha256(sha, where, errors) {
   }
   if (SHA256_TODO_RE.test(sha)) {
     // The TS schema allows the marker; the reader and this catalog do not.
-    fail(errors, `${where}: sha256 is a SHA256_TODO_* marker — replace it with the real 64-hex digest before publishing (the daemon fails closed on markers)`);
+    fail(
+      errors,
+      `${where}: sha256 is a SHA256_TODO_* marker — replace it with the real 64-hex digest before publishing (the daemon fails closed on markers)`,
+    );
     return;
   }
   if (!SHA256_RE.test(sha)) {
@@ -164,6 +174,7 @@ function validateSha256(sha, where, errors) {
   }
 }
 
+/** @param {any} entry @param {string} where @param {string[]} errors */
 function validateBundledBinary(entry, where, errors) {
   if (!isPlainObject(entry)) {
     fail(errors, `${where}: binaries entries must be objects`);
@@ -171,8 +182,18 @@ function validateBundledBinary(entry, where, errors) {
   }
   const kind = entry.kind;
   if (kind === 'archive') {
-    checkUnknownFields(entry, new Set(['kind', 'name', 'url', 'sha256', 'format', 'pathInArchive', 'extract', 'stripComponents', 'oses']), where, errors);
-    if (typeof entry.name !== 'string' || !BINARY_NAME_RE.test(entry.name) || entry.name === '.' || entry.name === '..') {
+    checkUnknownFields(
+      entry,
+      new Set(['kind', 'name', 'url', 'sha256', 'format', 'pathInArchive', 'extract', 'stripComponents', 'oses']),
+      where,
+      errors,
+    );
+    if (
+      typeof entry.name !== 'string' ||
+      !BINARY_NAME_RE.test(entry.name) ||
+      entry.name === '.' ||
+      entry.name === '..'
+    ) {
       fail(errors, `${where}: name must be a plain file name`);
     }
     if (!isValidHttpUrl(entry.url)) fail(errors, `${where}: url must be an http(s) URL`);
@@ -199,15 +220,30 @@ function validateBundledBinary(entry, where, errors) {
   } else if (kind === 'binary') {
     // Strict: format, pathInArchive and every distro field are rejected.
     checkUnknownFields(entry, new Set(['kind', 'name', 'url', 'sha256', 'oses']), where, errors);
-    if (typeof entry.name !== 'string' || !BINARY_NAME_RE.test(entry.name) || entry.name === '.' || entry.name === '..') {
+    if (
+      typeof entry.name !== 'string' ||
+      !BINARY_NAME_RE.test(entry.name) ||
+      entry.name === '.' ||
+      entry.name === '..'
+    ) {
       fail(errors, `${where}: name must be a plain file name`);
     }
     if (!isValidHttpUrl(entry.url)) fail(errors, `${where}: url must be an http(s) URL`);
     validateSha256(entry.sha256, `${where}.sha256`, errors);
     validateOses(entry.oses, where, errors);
   } else if (kind === 'distroPackage') {
-    checkUnknownFields(entry, new Set(['kind', 'name', 'sha256', 'distro', 'package', 'source', 'version', 'arch', 'oses']), where, errors);
-    if (typeof entry.name !== 'string' || !BINARY_NAME_RE.test(entry.name) || entry.name === '.' || entry.name === '..') {
+    checkUnknownFields(
+      entry,
+      new Set(['kind', 'name', 'sha256', 'distro', 'package', 'source', 'version', 'arch', 'oses']),
+      where,
+      errors,
+    );
+    if (
+      typeof entry.name !== 'string' ||
+      !BINARY_NAME_RE.test(entry.name) ||
+      entry.name === '.' ||
+      entry.name === '..'
+    ) {
       fail(errors, `${where}: name must be a plain file name`);
     }
     validateSha256(entry.sha256, `${where}.sha256`, errors);
@@ -230,6 +266,7 @@ function validateBundledBinary(entry, where, errors) {
   }
 }
 
+/** @param {any} source @param {string} where @param {string[]} errors */
 function validateSource(source, where, errors) {
   if (!isPlainObject(source)) {
     fail(errors, `${where}: source must be an object`);
@@ -268,12 +305,18 @@ function validateSource(source, where, errors) {
   }
 }
 
+/** @param {any} spec @param {string} where @param {string[]} errors */
 function validateLdapIntegration(spec, where, errors) {
   if (!isPlainObject(spec)) {
     fail(errors, `${where}: ldapIntegration must be an object`);
     return;
   }
-  checkUnknownFields(spec, new Set(['enabledByDefault', 'serviceAccountCn', 'groups', 'inheritApplianceRoleGroups', 'envPrefix']), where, errors);
+  checkUnknownFields(
+    spec,
+    new Set(['enabledByDefault', 'serviceAccountCn', 'groups', 'inheritApplianceRoleGroups', 'envPrefix']),
+    where,
+    errors,
+  );
   if (typeof spec.serviceAccountCn !== 'string' || spec.serviceAccountCn.length === 0) {
     fail(errors, `${where}: ldapIntegration.serviceAccountCn must not be empty`);
   }
@@ -314,7 +357,9 @@ function validateLdapIntegration(spec, where, errors) {
  * Validate one parsed plugin.json. Returns an array of error strings
  * (empty when valid). `where` names the file for error messages.
  */
+/** @param {any} manifest @param {string} where @returns {string[]} */
 export function validateManifest(manifest, where) {
+  /** @type {string[]} */
   const errors = [];
   if (!isPlainObject(manifest)) {
     return [`${where}: plugin.json must be a JSON object`];
@@ -324,7 +369,10 @@ export function validateManifest(manifest, where) {
   if (typeof manifest.id !== 'string' || !ID_RE.test(manifest.id)) {
     fail(errors, `${where}: id must match ^[a-z0-9-]+$`);
   } else if (manifest.id.startsWith('core-')) {
-    fail(errors, `${where}: id ${JSON.stringify(manifest.id)} is a core id — core plugins stay in the monorepo and can never be provided by any repo in this catalog`);
+    fail(
+      errors,
+      `${where}: id ${JSON.stringify(manifest.id)} is a core id — core plugins stay in the monorepo and can never be provided by any repo in this catalog`,
+    );
   }
   if (typeof manifest.name !== 'string' || manifest.name.length === 0) {
     fail(errors, `${where}: name must not be empty`);
@@ -385,7 +433,8 @@ export function validateManifest(manifest, where) {
       manifest.binaries.forEach((b, i) => {
         validateBundledBinary(b, `${where}.binaries[${i}]`, errors);
         if (isPlainObject(b) && typeof b.name === 'string') {
-          if (names.has(b.name)) fail(errors, `${where}: binaries entries must have unique names (duplicate ${JSON.stringify(b.name)})`);
+          if (names.has(b.name))
+            fail(errors, `${where}: binaries entries must have unique names (duplicate ${JSON.stringify(b.name)})`);
           names.add(b.name);
         }
       });
@@ -407,7 +456,8 @@ export function validateManifest(manifest, where) {
       fail(errors, `${where}: env must be an object`);
     } else {
       for (const [k, v] of Object.entries(manifest.env)) {
-        if (!ENV_KEY_RE.test(k)) fail(errors, `${where}: env key ${JSON.stringify(k)} is not a valid environment variable name`);
+        if (!ENV_KEY_RE.test(k))
+          fail(errors, `${where}: env key ${JSON.stringify(k)} is not a valid environment variable name`);
         if (typeof v !== 'string') fail(errors, `${where}: env.${k} must be a string`);
       }
     }
@@ -451,7 +501,10 @@ export function validateManifest(manifest, where) {
 async function discoverManifests() {
   if (!existsSync(PLUGINS_DIR)) return [];
   const entries = await readdir(PLUGINS_DIR, { withFileTypes: true });
-  const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  const dirs = entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
   const found = [];
   for (const dir of dirs) {
     const p = path.join(PLUGINS_DIR, dir, 'plugin.json');
@@ -460,7 +513,9 @@ async function discoverManifests() {
   return found;
 }
 
+/** @param {{ check?: boolean }} [opts] @returns {Promise<{ ok: boolean, errors: string[], count: number }>} */
 export async function validateCatalog({ check = false } = {}) {
+  /** @type {string[]} */
   const errors = [];
 
   // The schema itself must be valid JSON.
@@ -468,7 +523,11 @@ export async function validateCatalog({ check = false } = {}) {
   try {
     schema = JSON.parse(await readFile(path.join(REPO_ROOT, 'catalog.schema.json'), 'utf8'));
   } catch (err) {
-    return { ok: false, errors: [`catalog.schema.json: ${err.message}`], count: 0 };
+    return {
+      ok: false,
+      errors: [`catalog.schema.json: ${err instanceof Error ? err.message : String(err)}`],
+      count: 0,
+    };
   }
   if (!isPlainObject(schema) || schema.type !== 'object') {
     return { ok: false, errors: ['catalog.schema.json: not a JSON Schema object'], count: 0 };
@@ -481,12 +540,14 @@ export async function validateCatalog({ check = false } = {}) {
       const template = JSON.parse(await readFile(TEMPLATE_MANIFEST, 'utf8'));
       errors.push(...validateManifest(template, 'templates/plugin-template/plugin.json'));
     } catch (err) {
-      errors.push(`templates/plugin-template/plugin.json: ${err.message}`);
+      errors.push(`templates/plugin-template/plugin.json: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
   const found = await discoverManifests();
+  /** @type {any[]} */
   const manifests = [];
+  /** @type {Map<string, string>} */
   const seenIds = new Map();
   for (const { dir, path: p } of found) {
     const where = `plugins/${dir}/plugin.json`;
@@ -494,13 +555,15 @@ export async function validateCatalog({ check = false } = {}) {
     try {
       manifest = JSON.parse(await readFile(p, 'utf8'));
     } catch (err) {
-      errors.push(`${where}: ${err.message}`);
+      errors.push(`${where}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
     }
     errors.push(...validateManifest(manifest, where));
     if (typeof manifest.id === 'string') {
       if (seenIds.has(manifest.id)) {
-        errors.push(`${where}: duplicate plugin id ${JSON.stringify(manifest.id)} (also in ${seenIds.get(manifest.id)})`);
+        errors.push(
+          `${where}: duplicate plugin id ${JSON.stringify(manifest.id)} (also in ${seenIds.get(manifest.id)})`,
+        );
       } else {
         seenIds.set(manifest.id, where);
       }
@@ -513,8 +576,10 @@ export async function validateCatalog({ check = false } = {}) {
   for (const m of manifests) {
     if (!Array.isArray(m.dependencies)) continue;
     for (const dep of m.dependencies) {
-      if (!seenIds.has(dep) && !CORE_IDS.has(dep)) {
-        errors.push(`plugins/${m.id}/plugin.json: unknown dependency ${JSON.stringify(dep)} (not in this catalog and not a monorepo core id)`);
+      if (!seenIds.has(dep) && !CORE_IDS.has(dep) && !EXTERNAL_IDS.has(dep)) {
+        errors.push(
+          `plugins/${m.id}/plugin.json: unknown dependency ${JSON.stringify(dep)} (not in this catalog, not a monorepo core id, not a known external plugin)`,
+        );
       }
     }
   }
