@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download, Eraser, RefreshCw, Sparkles } from 'lucide-react';
+import { RefreshCw, Sparkles } from 'lucide-react';
 import {
   apiFetch,
   Badge,
@@ -54,8 +54,6 @@ export default function AiSettingsPage() {
   const [memoryOn, setMemoryOn] = useState<boolean | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const [rotateBusy, setRotateBusy] = useState(false);
-  const [exportBusy, setExportBusy] = useState(false);
-  const [clearBusy, setClearBusy] = useState(false);
   const lastSynced = useRef<string | null>(null);
 
   useEffect(() => {
@@ -113,61 +111,6 @@ export default function AiSettingsPage() {
     }
   }
 
-  async function exportMemory() {
-    setExportBusy(true);
-    try {
-      // Defensive: export endpoint may not exist on older servers (404).
-      const data = await apiFetch<unknown>('/api/ai/memory/export');
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'eluvix-memory-export.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast('success', 'Memory export downloaded as JSON.');
-    } catch (err) {
-      toast(
-        'error',
-        err instanceof Error
-          ? `Memory export failed: ${err.message}`
-          : 'Memory export is not available on this server yet.',
-      );
-    } finally {
-      setExportBusy(false);
-    }
-  }
-
-  async function clearMemory() {
-    const ok = await confirm({
-      title: 'Clear all synced memory?',
-      body: 'This permanently deletes your episodic summaries and thread context stored in Eluvix under your user key. This cannot be undone — consider exporting first.',
-      confirmLabel: 'Clear memory',
-      typeToConfirm: 'CLEAR',
-    });
-    if (!ok) return;
-    setClearBusy(true);
-    try {
-      // Defensive: clear endpoint may not exist on older servers (404).
-      await apiFetch('/api/ai/memory', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'clear' }),
-      });
-      toast('success', 'Synced memory cleared.');
-      await reload();
-    } catch (err) {
-      toast(
-        'error',
-        err instanceof Error
-          ? `Memory clear failed: ${err.message}`
-          : 'Memory clear is not available on this server yet.',
-      );
-    } finally {
-      setClearBusy(false);
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -250,24 +193,10 @@ export default function AiSettingsPage() {
                 <p className="text-xs text-slate-300 leading-relaxed">
                   What is stored: episodic summaries and thread context from your WatchTalk / AI
                   conversations, scoped to your personal Eluvix user key — not shared with other
-                  users. Turning this off stops new syncing; use Export or Clear below to take a
-                  copy or delete what is already stored.
+                  users. Turning this off stops new syncing. Export/clear of already-stored memory
+                  is not available: the Eluvix admin API DeckNexus uses has no memory
+                  export or deletion endpoint yet.
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={exportBusy} onClick={exportMemory} className={btnGhost}>
-                    <Download className="h-4 w-4" aria-hidden />
-                    {exportBusy ? 'Exporting…' : 'Export memory'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={clearBusy}
-                    onClick={clearMemory}
-                    className={btnGhost + ' hover:border-rose-400/50 text-rose-300'}
-                  >
-                    <Eraser className="h-4 w-4" aria-hidden />
-                    {clearBusy ? 'Clearing…' : 'Clear memory'}
-                  </button>
-                </div>
               </div>
 
               <button

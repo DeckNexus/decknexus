@@ -29,11 +29,11 @@ const NAV = [
   { href: '/watches', label: 'WatchTalk', icon: Watch, desc: 'Watches & Voice' },
   { href: '/ai', label: 'Sovereign AI', icon: Sparkles, desc: 'Eluvix & Memory' },
   { href: '/groups', label: 'Groups & ACLs', icon: Users, desc: 'LDAP & Firewall' },
+  { href: '/routes', label: 'Routes', icon: Route, desc: 'Exit Nodes & Routes' },
   { href: '/account', label: 'Account', icon: Shield, desc: 'Identity & Policy' },
 ];
 
 const ADMIN_NAV = [
-  { href: '/routes', label: 'Routes', icon: Route, desc: 'Route & Exit Approval' },
   { href: '/users', label: 'Users', icon: UserCog, desc: 'Directory Admin' },
   { href: '/audit', label: 'Audit Log', icon: ScrollText, desc: 'Who Did What' },
   { href: '/status', label: 'Status', icon: Activity, desc: 'Dependencies & Health' },
@@ -45,7 +45,7 @@ function DegradedBanner() {
   useEffect(() => {
     let cancelled = false;
     async function check() {
-      for (const path of ['/api/health/ready', '/api/health']) {
+      for (const path of ['/api/health/readiness', '/api/health']) {
         try {
           const res = await fetch(path);
           if (!res.ok && res.status !== 503) continue;
@@ -56,7 +56,7 @@ function DegradedBanner() {
             { ok?: boolean; status?: string }
           >;
           const down = Object.entries(checks)
-            .filter(([, v]) => v && (v.ok === false || v.status === 'down' || v.status === 'error'))
+            .filter(([, v]) => v && (v.ok === false || v.status === 'down' || v.status === 'error' || v.status === 'degraded'))
             .map(([k]) => k);
           if (down.length === 0 && (d.status === 'degraded' || d.ok === false)) down.push('a dependency');
           setDegraded(down);

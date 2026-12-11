@@ -245,15 +245,15 @@ export default function AccountPage() {
   async function revokeAllSessions() {
     const ok = await confirm({
       title: 'Revoke all sessions?',
-      body: 'Every signed-in session for your account will be signed out. You may need to sign in again on this device too.',
+      body: 'Every signed-in session for your account will be signed out, including this one. You will need to sign in again.',
       confirmLabel: 'Revoke all sessions',
     });
     if (!ok) return;
     setRevokeAllBusy(true);
     try {
       await apiFetch('/api/auth/sessions/revoke-all', { method: 'POST' });
-      toast('success', 'All sessions revoked.');
-      await loadSessions();
+      toast('success', 'All sessions revoked — sign in again to continue.');
+      window.location.assign('/login');
     } catch (err) {
       toast(
         'error',

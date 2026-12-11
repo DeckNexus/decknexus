@@ -3,13 +3,17 @@ import { z } from 'zod';
 import { loadConfig } from '@/lib/config';
 import { issueToken } from '@/lib/invites';
 import { LdapDirectoryClient, assertValidLdapIdent } from '@/lib/ldap';
+import { listLdapUsers } from '@/lib/users-admin';
 import { notify } from '@/lib/notifications';
 import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
-const ResetRequestSchema = z.object({
-  username: z.string().trim().min(1).max(63),
-});
+const ResetRequestSchema = z
+  .object({
+    username: z.string().trim().min(1).max(63).optional(),
+    email: z.string().trim().email().max(254).optional(),
+  })
+  .refine((v) => Boolean(v.username || v.email), { message: 'username or email required' });
 
 /**
  * §7.4 password reset issuance. Gated by the fail-closed
@@ -48,7 +52,7 @@ export async function POST(req: Request) {
   }
   const parsed = ResetRequestSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Username is required.' }, { status: 400 });
+    return NextResponse.json({ error: 'Username or email is required.' }, { status: 400 });
   }
 
   const ip = extractClientIp(req);
@@ -58,10 +62,21 @@ export async function POST(req: Request) {
   );
 
   let username: string;
-  try {
-    username = assertValidLdapIdent(parsed.data.username, 'username').toLowerCase();
-  } catch {
-    return generic;
+  if (parsed.data.username) {
+    try {
+      username = assertValidLdapIdent(parsed.data.username, 'username').toLowerCase();
+    } catch {
+      return generic;
+    }
+  } else {
+    // Email identifier: resolve to a username; unknown email gets the
+    // same generic response (enumeration-safe).
+    const email = (parsed.data.email || '').trim().toLowerCase();
+    const match = await listLdapUsers(cfg)
+      .then((users) => users.find((u) => (u.email || '').toLowerCase() === email))
+      .catch(() => undefined);
+    if (!match) return generic;
+    username = match.username.toLowerCase();
   }
 
   const limitKey = `pw-reset:${ip}:${username}`;

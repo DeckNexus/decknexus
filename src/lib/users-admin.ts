@@ -21,6 +21,7 @@ export interface AdminUserRecord {
   isAdmin: boolean;
   deviceCount: number;
   onlineDeviceCount: number;
+  disabled: boolean;
   lastSeen?: string;
   source: 'ldap' | 'standalone' | 'headscale';
 }
@@ -37,11 +38,18 @@ async function withServiceBind<T>(
   fn: (client: Client) => Promise<T>
 ): Promise<T> {
   assertSecureLdapUrl(cfg.ldapUrl, cfg.allowInsecureLdap);
-  const client = new Client({ url: cfg.ldapUrl, timeout: 8000, connectTimeout: 5000 });
+  if (!cfg.ldapBindDn || !cfg.ldapBindPassword) {
+    throw new Error('LDAP service bind credentials are not configured');
+  }
+  const tlsOptions = cfg.ldapCaFile
+    ? { ca: (await import('node:fs')).readFileSync(cfg.ldapCaFile), rejectUnauthorized: true }
+    : { rejectUnauthorized: true };
+  const client = new Client({ url: cfg.ldapUrl, timeout: 8000, connectTimeout: 5000, tlsOptions });
   try {
-    if (cfg.ldapBindDn && cfg.ldapBindPassword) {
-      await client.bind(cfg.ldapBindDn, cfg.ldapBindPassword);
+    if (cfg.ldapStartTls && cfg.ldapUrl.startsWith('ldap://')) {
+      await client.startTLS(tlsOptions);
     }
+    await client.bind(cfg.ldapBindDn, cfg.ldapBindPassword);
     return await fn(client);
   } finally {
     await client.unbind().catch(() => undefined);
@@ -51,14 +59,14 @@ async function withServiceBind<T>(
 /** All LDAP users under the users OU (uid, cn/displayName, mail). */
 export async function listLdapUsers(
   cfg: DeckNexusConfig = loadConfig()
-): Promise<Array<{ username: string; displayName: string; email?: string; dn: string }>> {
+): Promise<Array<{ username: string; displayName: string; email?: string; dn: string; disabled: boolean }>> {
   return withServiceBind(cfg, async (client) => {
     const { searchEntries } = await client.search(cfg.ldapUsersOu, {
       scope: 'sub',
       filter: '(uid=*)',
-      attributes: ['uid', 'cn', 'displayName', 'mail'],
+      attributes: ['uid', 'cn', 'displayName', 'mail', 'shadowExpire', 'pwdAccountLockedTime'],
     });
-    const out: Array<{ username: string; displayName: string; email?: string; dn: string }> = [];
+    const out: Array<{ username: string; displayName: string; email?: string; dn: string; disabled: boolean }> = [];
     for (const e of searchEntries) {
       const username = asStringArray(e.uid)[0]?.trim();
       if (!username) continue;
@@ -68,6 +76,7 @@ export async function listLdapUsers(
           asStringArray(e.displayName)[0] || asStringArray(e.cn)[0] || username,
         email: asStringArray(e.mail)[0],
         dn: String(e.dn || `uid=${username},${cfg.ldapUsersOu}`),
+        disabled: isLdapEntryDisabled(e.shadowExpire, e.pwdAccountLockedTime),
       });
     }
     return out.sort((a, b) => a.username.localeCompare(b.username));
@@ -153,7 +162,7 @@ export async function adminSetUserPassword(
 
 /** Pure merge: directory users + group memberships + device stats. */
 export function mergeAdminUsers(input: {
-  users: Array<{ username: string; displayName: string; email?: string; source: AdminUserRecord['source'] }>;
+  users: Array<{ username: string; displayName: string; email?: string; disabled?: boolean; source: AdminUserRecord['source'] }>;
   groups: Array<{ cn: string; members: string[] }>;
   adminGroups: string[];
   nodes: Array<{ user: string; online: boolean; lastSeen?: string }>;
@@ -192,6 +201,7 @@ export function mergeAdminUsers(input: {
         email: u.email,
         groups,
         isAdmin: groups.some((g) => adminSet.has(g.toLowerCase())),
+        disabled: Boolean(u.disabled),
         deviceCount: devices?.count ?? 0,
         onlineDeviceCount: devices?.online ?? 0,
         lastSeen: devices?.lastSeen,
@@ -284,4 +294,54 @@ export async function listAdminUsers(
     r.username.toLowerCase() === adminName.toLowerCase() ? { ...r, isAdmin: true } : r
   );
   return { users: records, authMode: cfg.authMode, degraded };
+}
+
+/** shadowExpire in the past (days since epoch) or pwdAccountLockedTime set. */
+export function isLdapEntryDisabled(shadowExpire: unknown, pwdAccountLockedTime: unknown): boolean {
+  const locked = asStringArray(pwdAccountLockedTime)[0];
+  if (locked) return true;
+  const raw = asStringArray(shadowExpire)[0];
+  if (!raw) return false;
+  const days = Number.parseInt(raw, 10);
+  if (!Number.isFinite(days) || days < 0) return false;
+  return days * 86_400_000 <= Date.now();
+}
+
+/**
+ * Disable/enable an LDAP account. Primary mechanism: shadowExpire
+ * (1 = expired in 1970; delete attribute = never expires). Fallback:
+ * pwdAccountLockedTime (ppolicy overlay) when shadowAccount is absent.
+ * Throws if neither mechanism is accepted by the directory.
+ */
+export async function setLdapUserDisabled(
+  rawUsername: string,
+  disabled: boolean,
+  cfg: DeckNexusConfig = loadConfig()
+): Promise<void> {
+  const username = assertValidLdapIdent(rawUsername, 'username');
+  const profile = await new LdapDirectoryClient(cfg).getUserProfile(username);
+  if (!profile) throw new Error(`User "${username}" not found`);
+  await withServiceBind(cfg, async (client) => {
+    const attempts: Array<() => Promise<void>> = [
+      async () => {
+        await client.modify(profile.dn, new Change({
+          operation: disabled ? 'replace' : 'delete',
+          modification: new Attribute({ type: 'shadowExpire', values: disabled ? ['1'] : [] }),
+        }));
+      },
+      async () => {
+        const now = new Date();
+        const generalized = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+        await client.modify(profile.dn, new Change({
+          operation: disabled ? 'replace' : 'delete',
+          modification: new Attribute({ type: 'pwdAccountLockedTime', values: disabled ? [generalized] : [] }),
+        }));
+      },
+    ];
+    let lastErr: unknown;
+    for (const attempt of attempts) {
+      try { await attempt(); return; } catch (err) { lastErr = err; }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error('Directory refused account disable/enable');
+  });
 }

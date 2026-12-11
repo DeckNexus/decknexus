@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { KeyRound, Pencil, Plus, Smartphone, Trash2, Watch } from 'lucide-react';
+import { KeyRound, Plus, Smartphone, Trash2, Watch } from 'lucide-react';
 import {
   apiFetch,
   Badge,
@@ -70,9 +70,6 @@ export default function WatchesPage() {
   const [mintBusy, setMintBusy] = useState(false);
   const [phoneBusy, setPhoneBusy] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftLabel, setDraftLabel] = useState('');
-  const [renameBusy, setRenameBusy] = useState(false);
 
   const countdown = useCountdown(pairing?.pairing.expires_at);
   const pairingExpired = countdown === 0;
@@ -141,34 +138,6 @@ export default function WatchesPage() {
     }
   }
 
-  async function saveRename(dev: WatchDevice) {
-    const label = draftLabel.trim();
-    if (!label) {
-      toast('error', 'Label cannot be empty.');
-      return;
-    }
-    setRenameBusy(true);
-    try {
-      // Defensive: rename endpoint may not exist on older servers (404).
-      await apiFetch(`/api/watches/${encodeURIComponent(dev.device_id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ label }),
-      });
-      toast('success', `Renamed watch to “${label}”.`);
-      setEditingId(null);
-      await reload();
-    } catch (err) {
-      // Keep the inline editor open so the typed label isn't lost.
-      toast(
-        'error',
-        err instanceof Error
-          ? `Rename failed: ${err.message}`
-          : 'Rename failed — this server may not support renaming yet.',
-      );
-    } finally {
-      setRenameBusy(false);
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -345,46 +314,9 @@ export default function WatchesPage() {
           <ul className="divide-y divide-slate-800/80">
             {tenant.devices.map((dev) => {
               const online = isOnline(dev);
-              const editing = editingId === dev.device_id;
               return (
                 <li key={dev.device_id} className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    {editing ? (
-                      <div className="flex flex-wrap items-end gap-2">
-                        <div className="min-w-[180px]">
-                          <Field id={`rename-${dev.device_id}`} label="Watch label">
-                            <input
-                              id={`rename-${dev.device_id}`}
-                              type="text"
-                              value={draftLabel}
-                              autoFocus
-                              onChange={(e) => setDraftLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') void saveRename(dev);
-                                if (e.key === 'Escape') setEditingId(null);
-                              }}
-                              className={inputCls}
-                            />
-                          </Field>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={renameBusy}
-                          onClick={() => void saveRename(dev)}
-                          className={btnPrimary}
-                        >
-                          {renameBusy ? 'Saving…' : 'Save'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={renameBusy}
-                          onClick={() => setEditingId(null)}
-                          className={btnGhost}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm text-slate-100">{dev.label || dev.device_id}</span>
                         {online ? (
@@ -394,19 +326,7 @@ export default function WatchesPage() {
                         ) : (
                           <Badge tone="muted">Never seen</Badge>
                         )}
-                        <button
-                          type="button"
-                          aria-label={`Rename ${dev.label || dev.device_id}`}
-                          onClick={() => {
-                            setEditingId(dev.device_id);
-                            setDraftLabel(dev.label || '');
-                          }}
-                          className={btnSmall + ' bg-slate-900 border-slate-700 text-slate-300'}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden /> Rename
-                        </button>
                       </div>
-                    )}
                     <div className="text-xs font-mono text-slate-300 mt-1">
                       {dev.platform || 'watch'}
                       {dev.device_model ? ` • ${dev.device_model}` : ''} • {dev.device_id}

@@ -22,10 +22,24 @@ import { AlertTriangle, Check, Copy, RefreshCw, X } from 'lucide-react';
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+/** Ask the mounted StepUpProvider for the current password (§4.5). */
+function requestStepUp(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false);
+    let settled = false;
+    const done = (v: boolean) => { if (!settled) { settled = true; resolve(v); } };
+    window.dispatchEvent(new CustomEvent('decknexus:step-up', { detail: { resolve: done } }));
+    // No provider mounted (shouldn't happen in the portal): don't hang.
+    setTimeout(() => done(false), 120_000);
+  });
 }
 
 /** Fetch JSON; throws ApiError with the server's `error` message. On 401
@@ -33,6 +47,7 @@ export class ApiError extends Error {
 export async function apiFetch<T = Record<string, unknown>>(
   path: string,
   init: RequestInit = {},
+  retriedAfterStepUp = false,
 ): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
@@ -49,9 +64,15 @@ export async function apiFetch<T = Record<string, unknown>>(
     throw new ApiError('Session expired — redirecting to login', 401);
   }
   if (!res.ok) {
+    const code = typeof data.code === 'string' ? data.code : undefined;
+    if (res.status === 403 && code === 'step_up_required' && !retriedAfterStepUp && path !== '/api/auth/step-up') {
+      const ok = await requestStepUp();
+      if (ok) return apiFetch<T>(path, init, true);
+    }
     throw new ApiError(
       typeof data.error === 'string' ? data.error : `Request failed (${res.status})`,
       res.status,
+      code,
     );
   }
   return data as T;
@@ -243,7 +264,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const ready = !need || typed === need;
   return (
     <ConfirmCtx.Provider value={confirm}>
-      {children}
+      <StepUpProvider>{children}</StepUpProvider>
       {state && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
           <div
@@ -293,6 +314,107 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         </div>
       )}
     </ConfirmCtx.Provider>
+  );
+}
+
+/* ---------------- Step-up re-auth dialog (§4.5) ---------------- */
+
+export function StepUpProvider({ children }: { children: ReactNode }) {
+  const [pending, setPending] = useState<{ resolve: (v: boolean) => void } | null>(null);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ resolve: (v: boolean) => void }>).detail;
+      setPassword('');
+      setError('');
+      setPending({ resolve: detail.resolve });
+    };
+    window.addEventListener('decknexus:step-up', handler);
+    return () => window.removeEventListener('decknexus:step-up', handler);
+  }, []);
+
+  function close(v: boolean) {
+    pending?.resolve(v);
+    setPending(null);
+    setPassword('');
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/auth/step-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        setError(typeof data.error === 'string' ? data.error : 'Password verification failed');
+        return;
+      }
+      close(true);
+    } catch {
+      setError('Network error contacting DeckNexus');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {children}
+      {pending && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm your password"
+            className="w-full max-w-md rounded-2xl bg-[#0a0f1d] border border-amber-500/40 p-6 space-y-4"
+          >
+            <h2 className="font-mono text-base font-bold text-slate-100">Confirm your password</h2>
+            <p className="text-sm text-slate-300">
+              This action requires recent authentication. Re-enter your current password to continue.
+            </p>
+            {error && (
+              <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+                {error}
+              </p>
+            )}
+            <form onSubmit={submit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="step-up-password" className="block text-xs font-mono text-slate-300">
+                  Current password
+                </label>
+                <input
+                  id="step-up-password"
+                  type="password"
+                  required
+                  autoFocus
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') close(false); }}
+                  className="w-full px-3 py-2.5 min-h-11 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-sm font-mono text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => close(false)} className={btnGhost}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy || !password} className={btnPrimary}>
+                  {busy ? 'Verifying…' : 'Confirm'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

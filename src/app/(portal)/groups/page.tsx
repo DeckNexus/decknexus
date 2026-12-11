@@ -72,10 +72,19 @@ interface MutationResponse {
 }
 
 interface PolicyDiffResponse {
-  current?: string;
-  proposed?: string;
-  diff?: string;
-  [key: string]: unknown;
+  compiled?: unknown;
+  hash?: string;
+  warnings?: string[];
+  diff?: {
+    addedGroups?: string[];
+    removedGroups?: string[];
+    addedAcls?: string[];
+    removedAcls?: string[];
+    foreignSections?: string[];
+    currentParseable?: boolean;
+  };
+  policyDirty?: unknown;
+  policySync?: string;
 }
 
 interface AclRow {
@@ -579,17 +588,26 @@ function GroupCard({
 
   const previewSections: { label: string; text: string }[] = [];
   if (preview) {
-    if (typeof preview.diff === 'string' && preview.diff) {
-      previewSections.push({ label: 'Diff (current → proposed)', text: preview.diff });
-    }
-    if (typeof preview.current === 'string' && preview.current) {
-      previewSections.push({ label: 'Current policy', text: preview.current });
-    }
-    if (typeof preview.proposed === 'string' && preview.proposed) {
-      previewSections.push({ label: 'Proposed policy', text: preview.proposed });
-    }
-    if (previewSections.length === 0) {
-      previewSections.push({ label: 'Policy preview', text: JSON.stringify(preview, null, 2) });
+    const d = preview.diff || {};
+    const lines = [
+      `Policy sync: ${preview.policySync || 'unknown'}${preview.policyDirty ? ' (dirty — reconciler pending)' : ''}`,
+      preview.hash ? `Compiled hash: ${preview.hash}` : '',
+      d.currentParseable === false ? 'Live Headscale policy could not be parsed; diff treats it as empty.' : '',
+      ...(d.addedGroups?.length ? [`+ groups: ${d.addedGroups.join(', ')}`] : []),
+      ...(d.removedGroups?.length ? [`- groups: ${d.removedGroups.join(', ')}`] : []),
+      ...(d.addedAcls?.length ? d.addedAcls.map((a) => `+ acl ${a}`) : []),
+      ...(d.removedAcls?.length ? d.removedAcls.map((a) => `- acl ${a}`) : []),
+      ...(d.foreignSections?.length
+        ? [`Foreign policy sections (not managed by DeckNexus): ${d.foreignSections.join(', ')}`]
+        : []),
+      ...((preview.warnings || []).map((w) => `warning: ${w}`)),
+    ].filter(Boolean);
+    previewSections.push({
+      label: 'Compiled (from saved rules) vs live Headscale policy — unsaved row edits are not included',
+      text: lines.length > 1 ? lines.join('\n') : `${lines[0] || ''}\nNo differences.`,
+    });
+    if (preview.compiled) {
+      previewSections.push({ label: 'Compiled policy', text: JSON.stringify(preview.compiled, null, 2) });
     }
   }
 
@@ -820,6 +838,90 @@ function GroupCard({
 
 /* ---------------- Page ---------------- */
 
+
+interface SimulateResult {
+  decision?: string;
+  matchedRuleIndex?: number | null;
+  matchedSrc?: string;
+  matchedDst?: string;
+  explanation?: string;
+  [key: string]: unknown;
+}
+
+/** ACL simulator panel (§6.4): POST /api/groups/simulate. */
+function AclSimulator() {
+  const toast = useToast();
+  const [username, setUsername] = useState('');
+  const [destination, setDestination] = useState('');
+  const [port, setPort] = useState('22');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<SimulateResult | null>(null);
+
+  async function run(e: React.FormEvent) {
+    e.preventDefault();
+    const portNum = Number.parseInt(port, 10);
+    if (!username.trim() || !destination.trim() || !Number.isFinite(portNum)) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      const data = await apiFetch<SimulateResult>('/api/groups/simulate', {
+        method: 'POST',
+        body: JSON.stringify({ username: username.trim(), destination: destination.trim(), port: portNum }),
+      });
+      setResult(data);
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Simulation failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const allowed = result?.decision === 'allow' || result?.decision === 'allowed';
+  return (
+    <section aria-labelledby="acl-sim-heading" className={panelCls}>
+      <h2 id="acl-sim-heading" className="font-mono text-base font-bold text-cyan-200">
+        Test access (ACL simulator)
+      </h2>
+      <p className="mt-1 text-sm text-slate-300">
+        Evaluate the compiled policy read-only: can this user reach that destination on that port?
+        Nothing is pushed to Headscale.
+      </p>
+      <form onSubmit={(e) => void run(e)} className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-40 flex-1">
+          <Field id="sim-username" label="Username">
+            <input id="sim-username" required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="alice" className={inputCls} />
+          </Field>
+        </div>
+        <div className="min-w-52 flex-1">
+          <Field id="sim-destination" label="Destination (IP, CIDR, tag:, node:id)">
+            <input id="sim-destination" required value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="10.0.0.0/24" className={inputCls} />
+          </Field>
+        </div>
+        <div className="w-28">
+          <Field id="sim-port" label="Port">
+            <input id="sim-port" required type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} className={inputCls} />
+          </Field>
+        </div>
+        <button type="submit" disabled={busy} className={btnPrimary}>
+          {busy ? 'Simulating…' : 'Simulate'}
+        </button>
+      </form>
+      {result && (
+        <div role="status" className={`mt-4 rounded-lg border px-3.5 py-2.5 text-sm font-mono ${allowed ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-rose-500/40 bg-rose-500/10 text-rose-200'}`}>
+          <span className="font-bold uppercase">{String(result.decision || 'unknown')}</span>
+          {result.explanation ? <span> — {result.explanation}</span> : null}
+          {(result.matchedSrc || result.matchedDst) && (
+            <span className="block text-xs mt-1">
+              {result.matchedRuleIndex != null ? `rule #${result.matchedRuleIndex} · ` : ''}
+              {result.matchedSrc || ''} → {result.matchedDst || ''}
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function GroupsPage() {
   const { data, loading, error, reload } = useApi<GroupsResponse>('/api/groups');
   const toast = useToast();
@@ -892,6 +994,8 @@ export default function GroupsPage() {
       </PageHeader>
 
       <ErrorBanner message={error} onRetry={() => void reload()} />
+
+      <AclSimulator />
 
       {canCreate && (
         <form onSubmit={(e) => void createGroup(e)} className={`${panelCls} border-cyan-500/25`}>

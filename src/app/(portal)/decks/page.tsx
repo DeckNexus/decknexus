@@ -255,7 +255,7 @@ export default function DecksPage() {
 
   async function revokeKey(id: string) {
     if (!(await confirm({ title: 'Revoke this pre-auth key?', body: 'Unused keys stop working immediately.', confirmLabel: 'Revoke key' }))) return;
-    await act(() => apiFetch(`/api/decks/preauth?id=${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Pre-auth key revoked');
+    await act(() => apiFetch(`/api/decks/preauth/revoke?id=${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Pre-auth key revoked');
   }
 
   async function registerByKey(e: React.FormEvent) {

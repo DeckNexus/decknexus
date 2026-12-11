@@ -82,6 +82,7 @@ export default function UsersPage() {
   const [unavailable, setUnavailable] = useState(false);
   const [query, setQuery] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteUsername, setInviteUsername] = useState('');
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState('');
   const [shareLink, setShareLink] = useState<{ label: string; link: string } | null>(null);
@@ -123,18 +124,20 @@ export default function UsersPage() {
   async function invite(e: React.FormEvent) {
     e.preventDefault();
     const email = inviteEmail.trim();
-    if (!email) return;
+    const username = inviteUsername.trim();
+    if (!username) return;
     setInviting(true);
     setShareLink(null);
     try {
-      const raw = await apiFetch('/api/users', {
+      const raw = await apiFetch('/api/users/invite', {
         method: 'POST',
-        body: JSON.stringify({ action: 'invite', email }),
+        body: JSON.stringify({ username, ...(email ? { email } : {}) }),
       });
       const { message, link } = resultInfo(raw);
-      toast('success', message || `Invite sent to ${email}`);
-      if (link) setShareLink({ label: `Invite link for ${email}`, link });
+      toast('success', message || `Invite created for ${username}`);
+      if (link) setShareLink({ label: `Invite link for ${username}`, link });
       setInviteEmail('');
+      setInviteUsername('');
       await load();
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Failed to send invite');
@@ -230,15 +233,29 @@ export default function UsersPage() {
               Invite by link
             </h2>
             <p className="mt-1 text-sm text-slate-300">
-              Send an invite to an email address; the recipient creates their account from the link.
+              Create a single-use invite link for a new username. It is delivered via the
+              configured webhook (if any) and shown here once to share directly.
             </p>
             <form onSubmit={invite} className="mt-4 flex flex-wrap items-end gap-3">
+              <div className="min-w-48 flex-1">
+                <Field id="invite-username" label="Username">
+                  <input
+                    id="invite-username"
+                    type="text"
+                    required
+                    autoComplete="off"
+                    value={inviteUsername}
+                    onChange={(e) => setInviteUsername(e.target.value)}
+                    placeholder="newuser"
+                    className={inputCls}
+                  />
+                </Field>
+              </div>
               <div className="min-w-64 flex-1">
-                <Field id="invite-email" label="Email address">
+                <Field id="invite-email" label="Email address (optional)">
                   <input
                     id="invite-email"
                     type="email"
-                    required
                     autoComplete="email"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
@@ -249,7 +266,7 @@ export default function UsersPage() {
               </div>
               <button type="submit" disabled={inviting} className={btnPrimary}>
                 <UserPlus className="h-4 w-4" aria-hidden />
-                {inviting ? 'Sending…' : 'Send invite'}
+                {inviting ? 'Creating…' : 'Create invite'}
               </button>
             </form>
             {shareLink && (

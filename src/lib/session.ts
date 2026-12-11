@@ -339,3 +339,41 @@ export function buildSessionCookieOptions(cfg: DeckNexusConfig = loadConfig()) {
     maxAge: cfg.sessionTtlSeconds,
   };
 }
+
+export interface CurrentSessionInfo {
+  id: string;
+  username: string;
+  createdAt?: string;
+  lastSeenAt?: string;
+  authTime?: string;
+  expiresAt?: string;
+  current: true;
+}
+
+/**
+ * Describe the caller's own session from its verified token claims.
+ * DeckNexus sessions are stateless JWTs, so there is no server-side
+ * registry of other devices' sessions to list; this returns the current
+ * session honestly rather than inventing entries. Revoke-all works via
+ * the persisted user-wide cutoff (revokeAllUserSessions).
+ */
+export async function describeCurrentSession(
+  cfg: DeckNexusConfig = loadConfig()
+): Promise<CurrentSessionInfo | null> {
+  const token = await readSessionTokenFromCookies(cfg);
+  if (!token) return null;
+  const user = await verifySessionToken(token, cfg);
+  if (!user) return null;
+  const verified = await verifyWithKeys(token, cfg);
+  const payload = verified?.payload ?? {};
+  const iatMs = typeof payload.iatMs === 'number' ? payload.iatMs : typeof payload.iat === 'number' ? payload.iat * 1000 : undefined;
+  return {
+    id: typeof payload.jti === 'string' ? payload.jti : 'current',
+    username: user.username,
+    createdAt: iatMs ? new Date(iatMs).toISOString() : undefined,
+    lastSeenAt: user.lastActivity ? new Date(user.lastActivity).toISOString() : undefined,
+    authTime: user.authTime ? new Date(user.authTime).toISOString() : undefined,
+    expiresAt: typeof payload.exp === 'number' ? new Date(payload.exp * 1000).toISOString() : undefined,
+    current: true,
+  };
+}

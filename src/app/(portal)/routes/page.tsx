@@ -30,6 +30,7 @@ interface RoutesData {
   pending: RouteEntry[];
   exitNodes: RouteEntry[];
   approved: RouteEntry[] | null;
+  isAdmin: boolean;
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -76,7 +77,8 @@ export default function RoutesPage() {
       setData({
         pending: normalizeList(raw.pending),
         exitNodes: normalizeList(raw.exitNodes ?? raw.exit_nodes),
-        approved: Array.isArray(raw.approved) ? normalizeList(raw.approved) : null,
+        approved: Array.isArray(raw.routes) ? normalizeList(raw.routes) : null,
+        isAdmin: raw.isAdmin === true,
       });
       setError('');
       setUnavailable(false);
@@ -137,8 +139,9 @@ export default function RoutesPage() {
           </button>
         }
       >
-        Approve subnet routes and exit nodes requested by tailnet devices, and see which exit nodes
-        are available to use.
+        {data?.isAdmin
+          ? 'Approve subnet routes and exit nodes requested by tailnet devices, and see which exit nodes are available to use.'
+          : 'Exit nodes available to use, plus routes advertised by your own devices. Route approval is handled by administrators.'}
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
@@ -162,12 +165,14 @@ export default function RoutesPage() {
         <>
           <section aria-labelledby="routes-pending-heading" className={panelCls}>
             <h2 id="routes-pending-heading" className="font-mono text-base font-bold text-slate-100">
-              Pending approvals{' '}
+              {data.isAdmin ? 'Pending approvals' : 'Your pending routes'}{' '}
               <span className="text-slate-300">({data.pending.length})</span>
             </h2>
             {data.pending.length === 0 ? (
               <p className="mt-3 text-sm text-slate-300">
-                Nothing waiting — no subnet routes or exit nodes need approval right now.
+                {data.isAdmin
+                  ? 'Nothing waiting — no subnet routes or exit nodes need approval right now.'
+                  : 'None of your devices have routes awaiting approval.'}
               </p>
             ) : (
               <div className="mt-4 overflow-x-auto">
@@ -179,7 +184,7 @@ export default function RoutesPage() {
                       <th scope="col" className="py-2 pr-4">Owner</th>
                       <th scope="col" className="py-2 pr-4">Prefix</th>
                       <th scope="col" className="py-2 pr-4">Type</th>
-                      <th scope="col" className="py-2 text-right">Decision</th>
+                      {data.isAdmin && <th scope="col" className="py-2 text-right">Decision</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -199,7 +204,7 @@ export default function RoutesPage() {
                               <Badge tone="info">subnet route</Badge>
                             )}
                           </td>
-                          <td className="py-3">
+                          {data.isAdmin && (<td className="py-3">
                             <div className="flex justify-end gap-2">
                               <button
                                 type="button"
@@ -220,7 +225,7 @@ export default function RoutesPage() {
                                 {busy === rejectKey ? 'Rejecting…' : 'Reject'}
                               </button>
                             </div>
-                          </td>
+                          </td>)}
                         </tr>
                       );
                     })}

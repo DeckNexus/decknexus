@@ -152,9 +152,9 @@ export default function StatusPage() {
       // dependency is down — render that body instead of treating it as a
       // fetch failure. Only a missing endpoint (404) falls back to /health.
       let result: { status: number; body: Rec | null } | null = null;
-      let source = '/api/health/ready';
+      let source = '/api/health/readiness';
       try {
-        result = await fetchJson('/api/health/ready');
+        result = await fetchJson('/api/health/readiness');
       } catch {
         result = null;
       }
