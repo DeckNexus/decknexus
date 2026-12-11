@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
-import { loadConfig } from './config';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { loadConfig, type DeckNexusConfig } from './config';
+import { logger } from './logger';
 
 /**
  * Webhook notifications (Plan I §7.4, §11 Q6: webhook transport).
@@ -172,4 +175,118 @@ export async function notifyExpiringDevices(
     results.push(await notify('device.key_expiring', { ...w }, opts));
   }
   return { warnings, results };
+}
+
+// --- Expiry notification dedup + scheduling (integration seam 6) ---
+
+interface ExpiryNotifyState { version: 1; notified: Record<string, string> }
+
+async function loadJsonFile<T>(file: string, fallback: T): Promise<T> {
+  try { return JSON.parse(await fs.readFile(file, 'utf8')) as T; }
+  catch { return fallback; }
+}
+async function saveJsonFile(file: string, data: unknown): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o750 });
+  const tmp = `${file}.tmp.${process.pid}`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o640 });
+  await fs.rename(tmp, file);
+}
+
+export function expiryNotifyStatePath(cfg: DeckNexusConfig): string {
+  return path.join(cfg.stateDir, 'expiry-notifications.json');
+}
+
+/**
+ * Notify expiring devices once per (device, threshold, expiry) — dedup
+ * state on disk so restarts/daily runs don't re-notify. Only delivered
+ * notifications are recorded; skipped/failed retry on the next run.
+ */
+export async function runExpiryNotificationCheck(
+  cfg: DeckNexusConfig,
+  nodes: Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>,
+  opts: NotifyOptions & { now?: Date } = {}
+): Promise<{ warnings: ExpiringDevice[]; notified: number }> {
+  const warnings = findExpiringDevices(nodes, opts.now ?? new Date());
+  const file = expiryNotifyStatePath(cfg);
+  const state = await loadJsonFile<ExpiryNotifyState>(file, { version: 1, notified: {} });
+  let notified = 0;
+  let changed = false;
+  for (const w of warnings) {
+    const key = `${w.nodeId}:${w.thresholdDays}:${w.expiry}`;
+    if (state.notified[key]) continue;
+    const res = await notify('device.key_expiring', { ...w }, opts);
+    if (res.delivered) {
+      state.notified[key] = new Date().toISOString();
+      notified += 1;
+      changed = true;
+    }
+  }
+  // Prune entries whose expiry has passed.
+  const nowMs = Date.now();
+  for (const key of Object.keys(state.notified)) {
+    const expiry = key.split(':').slice(2).join(':');
+    if (Date.parse(expiry) <= nowMs) { delete state.notified[key]; changed = true; }
+  }
+  if (changed) await saveJsonFile(file, state).catch((err) => logger.warn('expiry notify state save failed', { error: err }));
+  return { warnings, notified };
+}
+
+let expiryTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Periodic expiry check; failures never crash startup or the process. */
+export function startExpiryNotifier(
+  cfg: DeckNexusConfig,
+  listNodes: () => Promise<Array<{ id: string; givenName?: string; name?: string; user?: string; expiry?: string }>>,
+  intervalMs = 6 * 60 * 60 * 1000
+): void {
+  if (expiryTimer) return;
+  const tick = async () => {
+    try {
+      if (!cfg.webhookUrl || !cfg.headscaleApiKey) return;
+      const nodes = await listNodes();
+      const { notified } = await runExpiryNotificationCheck(cfg, nodes);
+      if (notified > 0) logger.info('device expiry notifications sent', { notified });
+    } catch (err) {
+      logger.warn('expiry notification check failed; will retry', { error: err });
+    }
+  };
+  expiryTimer = setInterval(() => void tick(), intervalMs);
+  expiryTimer.unref?.();
+  setTimeout(() => void tick(), 30_000).unref?.();
+}
+
+// --- Watch pairing completion detection ---
+
+interface WatchSeenState { version: 1; users: Record<string, string[]> }
+
+/**
+ * Detect newly paired watch devices for a user (pairing completion has no
+ * upstream callback; GET /api/watches polling is the observation point).
+ * First observation baselines existing devices without notifying.
+ * Returns device ids that newly appeared (and fires the webhook).
+ */
+export async function detectNewWatchDevices(
+  cfg: DeckNexusConfig,
+  username: string,
+  deviceIds: string[],
+  opts: NotifyOptions = {}
+): Promise<string[]> {
+  const file = path.join(cfg.stateDir, 'watch-pairing-seen.json');
+  const state = await loadJsonFile<WatchSeenState>(file, { version: 1, users: {} });
+  const key = username.trim().toLowerCase();
+  const known = state.users[key];
+  if (!known) {
+    state.users[key] = deviceIds;
+    await saveJsonFile(file, state).catch(() => undefined);
+    return [];
+  }
+  const fresh = deviceIds.filter((id) => !known.includes(id));
+  if (fresh.length > 0) {
+    state.users[key] = Array.from(new Set([...known, ...deviceIds]));
+    await saveJsonFile(file, state).catch(() => undefined);
+    for (const deviceId of fresh) {
+      void notify('watch.pairing_complete', { username, deviceId }, opts);
+    }
+  }
+  return fresh;
 }

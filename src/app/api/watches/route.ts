@@ -5,6 +5,7 @@ import { ELUVIX_TIERS, loadConfig } from '@/lib/config';
 import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { provisionWatchPairingForUser } from '@/lib/orchestrator';
 import { effectiveNodeOwner, isNodeQuarantined, loadQuarantineMap } from '@/lib/quarantine';
+import { detectNewWatchDevices } from '@/lib/notifications';
 import { extractClientIp, mutationLimiter, pairingLimiter, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { publicWatchTalkTenant, sanitizeWatchUserId, WatchTalkAdminClient } from '@/lib/watchtalk';
@@ -38,6 +39,11 @@ export async function GET() {
       const users = await new WatchTalkAdminClient(cfg).listUsers();
       const found = users.find((u) => u.user_id === uid);
       tenant = found ? publicWatchTalkTenant(found) : null;
+      if (tenant) {
+        // Pairing completion detection: newly appeared devices fire
+        // watch.pairing_complete (baseline on first observation).
+        void detectNewWatchDevices(cfg, user.username, tenant.devices.map((d) => d.device_id)).catch(() => undefined);
+      }
     } catch (err) {
       watchtalkError = sanitizePublicError(err, 'WatchTalk unavailable');
     }

@@ -14,6 +14,7 @@ import {
   userReleaseTag,
   type QuarantineRecord,
 } from '@/lib/quarantine';
+import { notify } from '@/lib/notifications';
 import { extractClientIp } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { requireStepUp } from '@/lib/step-up';
@@ -157,6 +158,11 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
       }
     }
     auditFromRequest(req, ip, { actor: user.username, action: `device.${action}`, target: id, detail: { owner } }, cfg);
+    if (action === 'quarantine' || action === 'block') {
+      void notify(action === 'block' ? 'device.blocked' : 'device.quarantined', {
+        username: owner, nodeId: id, nodeName: node.givenName || node.name, actor: user.username,
+      });
+    }
     return jsonOk({ ok: true });
   } catch (err) {
     auditFromRequest(req, ip, { actor: user.username, action: `device.${action}`, target: id, outcome: 'failure' }, cfg);

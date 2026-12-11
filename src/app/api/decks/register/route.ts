@@ -4,6 +4,7 @@ import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { assertUserCanEnrollDevice, withEnrollmentLock } from '@/lib/quarantine';
+import { notify } from '@/lib/notifications';
 import { extractClientIp, mutationLimiter } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 
@@ -38,6 +39,7 @@ export async function POST(req: Request) {
     });
     if ('gate' in result && result.gate) return jsonError(result.gate.error, result.gate.status);
     auditFromRequest(req, ip, { actor: user.username, action: 'device.register', target: result.node!.id }, cfg);
+    void notify('device.new', { username: user.username, nodeId: result.node!.id, nodeName: result.node!.givenName || result.node!.name, via: 'register' });
     return jsonOk({ node: result.node }, 201);
   } catch (err) {
     auditFromRequest(req, ip, { actor: user.username, action: 'device.register', outcome: 'failure' }, cfg);
