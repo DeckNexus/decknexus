@@ -1,0 +1,430 @@
+'use client';
+
+/**
+ * Shared portal UI kit (Plan I §6.3/§6.6): apiFetch with 401 redirect,
+ * useApi data hook, toasts, confirm dialog (type-to-confirm), skeletons,
+ * error/empty states, copy button, time helpers, form primitives.
+ * Pages should use these instead of re-implementing fetch/state boilerplate.
+ */
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { AlertTriangle, Check, Copy, RefreshCw, X } from 'lucide-react';
+
+/* ---------------- apiFetch / useApi ---------------- */
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Fetch JSON; throws ApiError with the server's `error` message. On 401
+ *  (session expired mid-use) redirects to /login?next=<current path>. */
+export async function apiFetch<T = Record<string, unknown>>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
+  if (init.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch {
+    throw new ApiError('Network error contacting DeckNexus', 0);
+  }
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.assign(`/login?next=${next}`);
+    throw new ApiError('Session expired — redirecting to login', 401);
+  }
+  if (!res.ok) {
+    throw new ApiError(
+      typeof data.error === 'string' ? data.error : `Request failed (${res.status})`,
+      res.status,
+    );
+  }
+  return data as T;
+}
+
+export interface UseApi<T> {
+  data: T | null;
+  loading: boolean;
+  error: string;
+  reload: () => Promise<void>;
+}
+
+/** Load JSON from `path` (null = disabled). Keeps prior data on reload so
+ *  refresh doesn't blank the page; `error` is set instead of throwing. */
+export function useApi<T>(path: string | null): UseApi<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(Boolean(path));
+  const [error, setError] = useState('');
+  const seq = useRef(0);
+
+  const reload = useCallback(async () => {
+    if (!path) return;
+    const mine = ++seq.current;
+    setLoading(true);
+    try {
+      const d = await apiFetch<T>(path);
+      if (seq.current !== mine) return;
+      setData(d);
+      setError('');
+    } catch (err) {
+      if (seq.current !== mine) return;
+      setError(err instanceof Error ? err.message : 'Failed to load');
+    } finally {
+      if (seq.current === mine) setLoading(false);
+    }
+  }, [path]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  return { data, loading, error, reload };
+}
+
+/** Poll `fn` every `ms` while `active`; stops on unmount. */
+export function usePolling(active: boolean, ms: number, fn: () => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => ref.current(), ms);
+    return () => clearInterval(t);
+  }, [active, ms]);
+}
+
+/** Seconds remaining until `iso` (null if none); ticks every second. */
+export function useCountdown(iso?: string | null): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!iso) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [iso]);
+  if (!iso) return null;
+  const target = Date.parse(iso);
+  if (Number.isNaN(target)) return null;
+  return Math.max(0, Math.floor((target - now) / 1000));
+}
+
+export function formatCountdown(totalSeconds: number): string {
+  if (totalSeconds <= 0) return 'expired';
+  const d = Math.floor(totalSeconds / 86400);
+  const h = Math.floor((totalSeconds % 86400) / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+export function relativeTime(iso?: string | null): string {
+  if (!iso) return 'never';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t) || t <= 0) return 'never';
+  const diff = Date.now() - t;
+  if (diff < 60_000) return 'just now';
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+export function formatDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? '—' : new Date(t).toLocaleString();
+}
+
+/** Key-expiry presentation: label + severity for warning states. */
+export function expiryInfo(iso?: string | null): { label: string; level: 'ok' | 'warn' | 'bad' | 'none' } {
+  if (!iso) return { label: 'no expiry', level: 'none' };
+  const t = Date.parse(iso);
+  if (Number.isNaN(t) || t <= 0) return { label: 'no expiry', level: 'none' };
+  const days = (t - Date.now()) / 86_400_000;
+  if (days <= 0) return { label: 'expired', level: 'bad' };
+  if (days < 1) return { label: `expires in ${Math.max(1, Math.floor(days * 24))}h`, level: 'bad' };
+  if (days <= 7) return { label: `expires in ${Math.ceil(days)}d`, level: 'warn' };
+  return { label: `expires in ${Math.ceil(days)}d`, level: 'ok' };
+}
+
+/* ---------------- Toasts ---------------- */
+
+interface Toast {
+  id: number;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+const ToastCtx = createContext<(kind: Toast['kind'], message: string) => void>(() => undefined);
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const push = useCallback((kind: Toast['kind'], message: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-4), { id, kind, message }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5000);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div aria-live="polite" className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-[calc(100vw-2rem)]">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            role={t.kind === 'error' ? 'alert' : 'status'}
+            className={`flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-mono shadow-lg bg-[#0a0f1d]/95 ${
+              t.kind === 'error'
+                ? 'border-rose-500/50 text-rose-200'
+                : t.kind === 'success'
+                  ? 'border-emerald-500/50 text-emerald-200'
+                  : 'border-cyan-500/50 text-cyan-200'
+            }`}
+          >
+            <span className="flex-1">{t.message}</span>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+              className="shrink-0 text-slate-400 hover:text-slate-100 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+/* ---------------- Confirm dialog ---------------- */
+
+export interface ConfirmOptions {
+  title: string;
+  body?: string;
+  confirmLabel?: string;
+  /** When set, user must type this exact text to enable confirm. */
+  typeToConfirm?: string;
+  danger?: boolean;
+}
+const ConfirmCtx = createContext<(opts: ConfirmOptions) => Promise<boolean>>(async () => false);
+export const useConfirm = () => useContext(ConfirmCtx);
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<{ opts: ConfirmOptions; resolve: (v: boolean) => void } | null>(null);
+  const [typed, setTyped] = useState('');
+  const confirm = useCallback((opts: ConfirmOptions) => {
+    setTyped('');
+    return new Promise<boolean>((resolve) => setState({ opts, resolve }));
+  }, []);
+  const close = (v: boolean) => {
+    state?.resolve(v);
+    setState(null);
+  };
+  const need = state?.opts.typeToConfirm;
+  const ready = !need || typed === need;
+  return (
+    <ConfirmCtx.Provider value={confirm}>
+      {children}
+      {state && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={state.opts.title}
+            className="w-full max-w-md rounded-2xl bg-[#0a0f1d] border border-rose-500/40 p-6 space-y-4 shadow-[0_0_50px_rgba(244,63,94,0.15)]"
+          >
+            <h2 className="font-mono text-base font-bold text-slate-100 flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-rose-400" aria-hidden />
+              {state.opts.title}
+            </h2>
+            {state.opts.body && <p className="text-sm text-slate-300">{state.opts.body}</p>}
+            {need && (
+              <div className="space-y-1.5">
+                <label htmlFor="confirm-type" className="block text-xs font-mono text-slate-400">
+                  Type <span className="text-rose-300 font-bold">{need}</span> to confirm
+                </label>
+                <input
+                  id="confirm-type"
+                  autoFocus
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && ready) close(true);
+                    if (e.key === 'Escape') close(false);
+                  }}
+                  className="w-full px-3 py-2.5 min-h-11 rounded-lg bg-slate-950 border border-slate-700 focus:border-rose-400 focus:outline-none text-sm font-mono text-slate-100"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => close(false)} className={btnGhost}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!ready}
+                autoFocus={!need}
+                onClick={() => close(true)}
+                className={state.opts.danger === false ? btnPrimary : btnDanger}
+              >
+                {state.opts.confirmLabel || 'Confirm'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </ConfirmCtx.Provider>
+  );
+}
+
+/* ---------------- Shared classes / primitives ---------------- */
+
+export const btnPrimary =
+  'inline-flex items-center justify-center gap-2 px-4 py-2 min-h-11 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-mono text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300';
+export const btnGhost =
+  'inline-flex items-center justify-center gap-2 px-3 py-2 min-h-11 rounded-lg text-xs font-mono bg-slate-900 border border-slate-700 hover:border-cyan-400/50 text-slate-200 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300';
+export const btnDanger =
+  'inline-flex items-center justify-center gap-2 px-4 py-2 min-h-11 rounded-lg bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-slate-950 font-mono text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-rose-300';
+export const btnSmall =
+  'inline-flex items-center gap-1 px-2.5 py-1.5 min-h-9 rounded text-xs font-mono border cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-cyan-300';
+export const inputCls =
+  'w-full px-3 py-2.5 min-h-11 rounded-lg bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none text-sm font-mono text-slate-100 placeholder:text-slate-500';
+export const panelCls = 'rounded-xl bg-[#0a0f1d]/90 border border-slate-800 p-5';
+export const labelCls = 'block text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5';
+
+export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 className="font-mono text-2xl font-bold text-cyan-300">{title}</h1>
+        {children && <p className="text-sm text-slate-300 mt-1 max-w-2xl">{children}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  if (!message) return null;
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/40 text-sm font-mono text-rose-200"
+    >
+      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+      <span className="flex-1">{message}</span>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className={btnSmall + ' bg-slate-900 border-rose-500/40 text-rose-200'}>
+          <RefreshCw className="h-3.5 w-3.5" /> Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function EmptyState({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 p-8 text-center text-sm font-mono text-slate-300">
+      {children}
+    </div>
+  );
+}
+
+export function SkeletonRows({ rows = 4, label = 'Loading' }: { rows?: number; label?: string }) {
+  return (
+    <div role="status" aria-label={label} className="space-y-2 p-5">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="h-10 rounded-lg bg-slate-800/60 animate-pulse" aria-hidden />
+      ))}
+      <span className="sr-only">{label}…</span>
+    </div>
+  );
+}
+
+export function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const toast = useToast();
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        navigator.clipboard
+          .writeText(text)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          })
+          .catch(() => toast('error', 'Copy failed — clipboard unavailable'));
+      }}
+      className="shrink-0 inline-flex items-center justify-center min-h-9 min-w-9 p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300"
+    >
+      {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+    </button>
+  );
+}
+
+export function Badge({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'info' | 'muted'; children: ReactNode }) {
+  const tones = {
+    ok: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+    warn: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    bad: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+    info: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
+    muted: 'bg-slate-800 text-slate-300 border-slate-700',
+  } as const;
+  return (
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border ${tones[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+/** Labelled form field with associated label (§6.6). */
+export function Field({
+  id,
+  label,
+  hint,
+  error,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className={labelCls}>
+        {label}
+      </label>
+      {children}
+      {hint && !error && <p className="text-xs text-slate-400 mt-1">{hint}</p>}
+      {error && (
+        <p role="alert" className="text-xs font-mono text-rose-300 mt-1">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

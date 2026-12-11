@@ -1,266 +1,1005 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Users, Plus, UserPlus, UserMinus, Shield } from 'lucide-react';
-import type { LdapGroupRecord } from '@/lib/ldap';
-import type { GroupAccessRule } from '@/lib/policy';
+/**
+ * Groups & firewall ACLs (Plan I §6.4, §7.5): searchable LDAP group
+ * cards with member management (LDAP typeahead, confirm-on-remove), a
+ * structured destination+port ACL editor with inline CIDR/port
+ * validation, compiled-policy preview/diff, sync with confirm, and
+ * type-to-confirm group deletion.
+ *
+ * The PUT contract is unchanged — {destinations: [...unique],
+ * ports: [...unique]} — so rows are flattened to the unique destination
+ * set × unique port set on sync.
+ */
 
-export default function GroupsPage() {
-  const [groups, setGroups] = useState<LdapGroupRecord[]>([]);
-  const [rules, setRules] = useState<GroupAccessRule[]>([]);
-  const [canCreate, setCanCreate] = useState(false);
-  const [canManage, setCanManage] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Eye,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  ApiError,
+  Badge,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  PageHeader,
+  SkeletonRows,
+  apiFetch,
+  btnGhost,
+  btnPrimary,
+  btnSmall,
+  inputCls,
+  labelCls,
+  panelCls,
+  useApi,
+  useConfirm,
+  useToast,
+} from '@/components/ui';
 
-  const [newGroupCn, setNewGroupCn] = useState('');
-  const [newGroupDesc, setNewGroupDesc] = useState('');
-  const [memberInputs, setMemberInputs] = useState<Record<string, string>>({});
-  const [cidrInputs, setCidrInputs] = useState<Record<string, string>>({});
+/* ---------------- Types (defensive, mirrors the API contract) ---------------- */
 
-  const loadGroups = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/groups');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load groups');
-      setGroups(data.groups || []);
-      setRules(data.rules || []);
-      setCanCreate(Boolean(data.canCreateGroup));
-      setCanManage(Boolean(data.canManageGroups));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load groups');
-    } finally {
-      setLoading(false);
+interface GroupRecord {
+  cn: string;
+  description?: string;
+  gidNumber?: number | string;
+  members: string[];
+}
+
+interface GroupRule {
+  groupCn: string;
+  destinations: string[];
+  ports: string[];
+}
+
+interface GroupsResponse {
+  groups?: GroupRecord[];
+  rules?: GroupRule[];
+  canCreateGroup?: boolean;
+  canManageGroups?: boolean;
+}
+
+interface MutationResponse {
+  warnings?: string[] | string;
+  message?: string;
+}
+
+interface PolicyDiffResponse {
+  current?: string;
+  proposed?: string;
+  diff?: string;
+  [key: string]: unknown;
+}
+
+interface AclRow {
+  id: number;
+  destination: string;
+  ports: string;
+}
+
+/* ---------------- Validation (§6.4) ---------------- */
+
+function isValidIpv4(addr: string): boolean {
+  const parts = addr.split('.');
+  if (parts.length !== 4) return false;
+  return parts.every((part) => {
+    if (!/^\d{1,3}$/.test(part)) return false;
+    if (part.length > 1 && part.startsWith('0')) return false;
+    return Number(part) <= 255;
+  });
+}
+
+function isValidIpv6(addr: string): boolean {
+  if (!addr.includes(':') || addr.includes('%')) return false;
+  const halves = addr.split('::');
+  if (halves.length > 2) return false;
+  const compressed = halves.length === 2;
+
+  const countGroups = (segment: string): number | null => {
+    if (segment === '') return 0;
+    const groups = segment.split(':');
+    let count = 0;
+    for (let i = 0; i < groups.length; i += 1) {
+      const group = groups[i];
+      if (group.includes('.')) {
+        // Embedded IPv4 is only legal as the final group and counts as two.
+        if (i !== groups.length - 1 || !isValidIpv4(group)) return null;
+        count += 2;
+      } else {
+        if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return null;
+        count += 1;
+      }
     }
-  }, []);
+    return count;
+  };
+
+  if (!compressed) return countGroups(addr) === 8;
+  const head = countGroups(halves[0]);
+  const tail = countGroups(halves[1]);
+  if (head === null || tail === null) return false;
+  // "::" must stand for at least one all-zero group.
+  return head + tail < 8;
+}
+
+/** Returns an error message, or '' when the destination is valid.
+ *  Accepts: *, tag:<name>, autogroup:<name>, group:<name>, and IPv4/IPv6
+ *  addresses with an optional in-bounds CIDR prefix. */
+function destinationError(raw: string): string {
+  const value = raw.trim();
+  if (!value) return 'Destination is required — remove the row if it is not needed.';
+  if (value === '*') return '';
+  if (/^tag:[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value)) return '';
+  if (/^autogroup:[a-z][a-z0-9-]*$/.test(value)) return '';
+  if (/^group:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value)) return '';
+  if (/^(tag|autogroup|group):/.test(value)) {
+    return 'Use tag:<name>, autogroup:<name>, or group:<name> with a valid name.';
+  }
+
+  const slash = value.lastIndexOf('/');
+  const addr = slash === -1 ? value : value.slice(0, slash);
+  const prefixRaw = slash === -1 ? null : value.slice(slash + 1);
+  const isV6 = addr.includes(':');
+  const addrOk = isV6 ? isValidIpv6(addr) : isValidIpv4(addr);
+  if (!addrOk) {
+    return 'Enter a valid IPv4/IPv6 address or CIDR (e.g. 10.11.5.0/24, fd00::/64), tag:<name>, autogroup:<name>, or *.';
+  }
+  if (prefixRaw !== null) {
+    if (!/^\d{1,3}$/.test(prefixRaw)) return 'CIDR prefix must be a whole number.';
+    const prefix = Number(prefixRaw);
+    const max = isV6 ? 128 : 32;
+    if (prefix > max) return `CIDR prefix for ${isV6 ? 'IPv6' : 'IPv4'} must be between 0 and ${max}.`;
+  }
+  return '';
+}
+
+/** Returns an error message, or '' when the comma-separated port list is
+ *  valid. Each entry: *, a port 1–65535, or a range lo-hi with lo <= hi. */
+function portsError(raw: string): string {
+  const entries = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (entries.length === 0) return 'At least one port is required (use * for all ports).';
+  for (const entry of entries) {
+    if (entry === '*') continue;
+    const range = /^(\d{1,5})-(\d{1,5})$/.exec(entry);
+    if (range) {
+      const lo = Number(range[1]);
+      const hi = Number(range[2]);
+      if (lo < 1 || hi > 65535) return `Port range “${entry}” must stay within 1–65535.`;
+      if (lo > hi) return `Port range “${entry}” starts after it ends.`;
+      continue;
+    }
+    if (/^\d{1,5}$/.test(entry)) {
+      const port = Number(entry);
+      if (port < 1 || port > 65535) return `Port “${entry}” must be between 1 and 65535.`;
+      continue;
+    }
+    return `“${entry}” is not a valid port — use *, a port like 443, or a range like 8000-8010.`;
+  }
+  return '';
+}
+
+function parsePorts(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function rowsFromRule(rule: GroupRule | undefined, startId: number): AclRow[] {
+  if (!rule || rule.destinations.length === 0) return [];
+  const ports = rule.ports.length > 0 ? rule.ports.join(', ') : '*';
+  return rule.destinations.map((destination, i) => ({
+    id: startId + i,
+    destination,
+    ports,
+  }));
+}
+
+function unique(values: string[]): string[] {
+  return [...new Set(values)];
+}
+
+/** Surface a response `warnings` field (string or string[]) as toasts. */
+function toastWarnings(
+  toast: ReturnType<typeof useToast>,
+  data: MutationResponse | null | undefined,
+) {
+  if (!data?.warnings) return;
+  const warnings = Array.isArray(data.warnings) ? data.warnings : [data.warnings];
+  for (const warning of warnings) {
+    if (typeof warning === 'string' && warning.trim()) toast('info', warning);
+  }
+}
+
+function idSlug(cn: string): string {
+  return cn.replace(/[^a-zA-Z0-9_-]/g, '-');
+}
+
+/* ---------------- Member typeahead ---------------- */
+
+interface UserSuggestion {
+  username: string;
+  displayName?: string;
+  email?: string;
+}
+
+function MemberAdder({
+  cn,
+  members,
+  busy,
+  onAdd,
+}: {
+  cn: string;
+  members: string[];
+  busy: boolean;
+  onAdd: (username: string) => Promise<boolean>;
+}) {
+  const [value, setValue] = useState('');
+  const [suggestions, setSuggestions] = useState<UserSuggestion[]>([]);
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const [typeaheadDown, setTypeaheadDown] = useState(false);
+  const seq = useRef(0);
+  const inputId = `add-member-${idSlug(cn)}`;
+  const listId = `${inputId}-suggestions`;
 
   useEffect(() => {
-    loadGroups();
-  }, [loadGroups]);
+    const q = value.trim();
+    if (typeaheadDown || q.length < 1) {
+      setSuggestions([]);
+      setOpen(false);
+      return;
+    }
+    const mine = ++seq.current;
+    const timer = setTimeout(() => {
+      apiFetch<{ users?: UserSuggestion[] }>(`/api/users?q=${encodeURIComponent(q)}`)
+        .then((data) => {
+          if (seq.current !== mine) return;
+          const users = (data.users ?? []).filter(
+            (u) =>
+              typeof u.username === 'string' &&
+              u.username &&
+              !members.some((m) => m.toLowerCase() === u.username.toLowerCase()),
+          );
+          setSuggestions(users.slice(0, 8));
+          setHighlight(users.length > 0 ? 0 : -1);
+          setOpen(users.length > 0);
+        })
+        .catch((err: unknown) => {
+          if (seq.current !== mine) return;
+          // Graceful degradation: no typeahead endpoint (404) or any
+          // failure just means free-text entry, which always works.
+          if (err instanceof ApiError && err.status === 404) setTypeaheadDown(true);
+          setSuggestions([]);
+          setOpen(false);
+        });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [value, members, typeaheadDown]);
+
+  async function submit() {
+    const username = value.trim();
+    if (!username || busy) return;
+    setOpen(false);
+    if (await onAdd(username)) setValue('');
+  }
+
+  function pick(suggestion: UserSuggestion) {
+    setValue(suggestion.username);
+    setOpen(false);
+    setHighlight(-1);
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={inputId} className={labelCls}>
+        Add member to {cn}
+      </label>
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <input
+            id={inputId}
+            type="text"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-activedescendant={
+              open && highlight >= 0 ? `${listId}-option-${highlight}` : undefined
+            }
+            autoComplete="off"
+            value={value}
+            disabled={busy}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={() => {
+              if (suggestions.length > 0) setOpen(true);
+            }}
+            onBlur={() => setTimeout(() => setOpen(false), 150)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && suggestions.length > 0) {
+                e.preventDefault();
+                setOpen(true);
+                setHighlight((h) => Math.min(h + 1, suggestions.length - 1));
+              } else if (e.key === 'ArrowUp' && suggestions.length > 0) {
+                e.preventDefault();
+                setHighlight((h) => Math.max(h - 1, 0));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (open && highlight >= 0 && suggestions[highlight]) {
+                  pick(suggestions[highlight]);
+                } else {
+                  void submit();
+                }
+              } else if (e.key === 'Escape') {
+                setOpen(false);
+              }
+            }}
+            placeholder="LDAP username…"
+            className={inputCls}
+          />
+          {open && suggestions.length > 0 && (
+            <ul
+              id={listId}
+              role="listbox"
+              aria-label={`User suggestions for ${cn}`}
+              className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-slate-700 bg-[#0a0f1d] shadow-lg"
+            >
+              {suggestions.map((suggestion, i) => (
+                <li
+                  key={suggestion.username}
+                  id={`${listId}-option-${i}`}
+                  role="option"
+                  aria-selected={i === highlight}
+                >
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(suggestion)}
+                    onMouseEnter={() => setHighlight(i)}
+                    className={`flex w-full min-h-11 flex-wrap items-center gap-x-2 px-3 py-2 text-left text-sm font-mono cursor-pointer ${
+                      i === highlight ? 'bg-cyan-500/15 text-cyan-100' : 'text-slate-200'
+                    }`}
+                  >
+                    <span>{suggestion.username}</span>
+                    {(suggestion.displayName || suggestion.email) && (
+                      <span className="text-xs text-slate-300">
+                        {suggestion.displayName || suggestion.email}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <button
+          type="button"
+          disabled={busy || !value.trim()}
+          onClick={() => void submit()}
+          className={btnPrimary}
+        >
+          <UserPlus className="h-4 w-4" aria-hidden /> Add
+        </button>
+      </div>
+      {typeaheadDown && (
+        <p className="text-xs text-slate-300">
+          User lookup unavailable — type the exact LDAP username and press Add.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Group card with ACL editor ---------------- */
+
+function GroupCard({
+  group,
+  rule,
+  canManage,
+  onChanged,
+}: {
+  group: GroupRecord;
+  rule: GroupRule | undefined;
+  canManage: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const nextId = useRef(1000);
+  const [rows, setRows] = useState<AclRow[]>(() => rowsFromRule(rule, 0));
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [preview, setPreview] = useState<PolicyDiffResponse | null>(null);
+  const [previewError, setPreviewError] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Re-seed rows when the server rule changes underneath us (e.g. after
+  // a sync or another admin's edit) — but never clobber unsaved edits.
+  const ruleSignature = rule ? JSON.stringify([rule.destinations, rule.ports]) : '';
+  const seenSignature = useRef(ruleSignature);
+  useEffect(() => {
+    if (ruleSignature !== seenSignature.current) {
+      seenSignature.current = ruleSignature;
+      if (!dirty) setRows(rowsFromRule(rule, nextId.current));
+    }
+    // rule identity changes every render; signature is the real dep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ruleSignature, dirty]);
+
+  const rowErrors = rows.map((row) => ({
+    destination: destinationError(row.destination),
+    ports: portsError(row.ports),
+  }));
+  const aclValid = rowErrors.every((e) => !e.destination && !e.ports);
+  const slug = idSlug(group.cn);
+
+  function updateRow(id: number, patch: Partial<AclRow>) {
+    setDirty(true);
+    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  function addRow() {
+    setDirty(true);
+    nextId.current += 1;
+    setRows((prev) => [...prev, { id: nextId.current, destination: '', ports: '*' }]);
+  }
+
+  function removeRow(id: number) {
+    setDirty(true);
+    setRows((prev) => prev.filter((row) => row.id !== id));
+  }
+
+  async function addMember(username: string): Promise<boolean> {
+    setBusy('member');
+    try {
+      const data = await apiFetch<MutationResponse>(
+        `/api/groups/${encodeURIComponent(group.cn)}/members`,
+        { method: 'POST', body: JSON.stringify({ username }) },
+      );
+      toast('success', `Added ${username} to ${group.cn}.`);
+      toastWarnings(toast, data);
+      await onChanged();
+      return true;
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to add member');
+      return false;
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function removeMember(username: string) {
+    const ok = await confirm({
+      title: `Remove ${username} from ${group.cn}?`,
+      body: `${username} will immediately lose any network access granted through ${group.cn}.`,
+      confirmLabel: 'Remove member',
+    });
+    if (!ok) return;
+    setBusy('member');
+    try {
+      const data = await apiFetch<MutationResponse>(
+        `/api/groups/${encodeURIComponent(group.cn)}/members`,
+        { method: 'DELETE', body: JSON.stringify({ username }) },
+      );
+      toast('success', `Removed ${username} from ${group.cn}.`);
+      toastWarnings(toast, data);
+      await onChanged();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to remove member');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function loadPreview() {
+    setPreviewOpen(true);
+    setPreviewError('');
+    setBusy('preview');
+    try {
+      const data = await apiFetch<PolicyDiffResponse>('/api/groups/policy-diff');
+      setPreview(data);
+    } catch (err) {
+      setPreview(null);
+      setPreviewError(
+        err instanceof ApiError && err.status === 404
+          ? 'Policy preview endpoint unavailable — sync will still apply the rows above.'
+          : err instanceof Error
+            ? err.message
+            : 'Failed to load policy preview',
+      );
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function syncAcl() {
+    if (!aclValid) return;
+    const destinations = unique(rows.map((row) => row.destination.trim()).filter(Boolean));
+    const ports = unique(rows.flatMap((row) => parsePorts(row.ports)));
+    const ok = await confirm({
+      title: `Sync ACL for ${group.cn}?`,
+      body:
+        destinations.length === 0
+          ? `This clears all destinations for ${group.cn} in the Headscale policy. Members lose access granted through this group.`
+          : `Push to Headscale policy: ${destinations.join(', ')} on ports ${ports.join(', ')}. This takes effect immediately.`,
+      confirmLabel: 'Sync ACL',
+      danger: false,
+    });
+    if (!ok) return;
+    setBusy('sync');
+    try {
+      const data = await apiFetch<MutationResponse>(
+        `/api/groups/${encodeURIComponent(group.cn)}`,
+        { method: 'PUT', body: JSON.stringify({ destinations, ports }) },
+      );
+      toast('success', `ACL synced for ${group.cn}.`);
+      toastWarnings(toast, data);
+      setDirty(false);
+      setPreview(null);
+      setPreviewOpen(false);
+      await onChanged();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to sync firewall access rules');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function deleteGroup() {
+    const ok = await confirm({
+      title: `Delete group ${group.cn}?`,
+      body: `This deletes the LDAP group ${group.cn} and its ACL rule. Members lose access granted through it. This cannot be undone.`,
+      confirmLabel: 'Delete group',
+      typeToConfirm: group.cn,
+    });
+    if (!ok) return;
+    setBusy('delete');
+    try {
+      const data = await apiFetch<MutationResponse>(
+        `/api/groups/${encodeURIComponent(group.cn)}`,
+        { method: 'DELETE' },
+      );
+      toast('success', `Deleted group ${group.cn}.`);
+      toastWarnings(toast, data);
+      await onChanged();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to delete group');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const previewSections: { label: string; text: string }[] = [];
+  if (preview) {
+    if (typeof preview.diff === 'string' && preview.diff) {
+      previewSections.push({ label: 'Diff (current → proposed)', text: preview.diff });
+    }
+    if (typeof preview.current === 'string' && preview.current) {
+      previewSections.push({ label: 'Current policy', text: preview.current });
+    }
+    if (typeof preview.proposed === 'string' && preview.proposed) {
+      previewSections.push({ label: 'Proposed policy', text: preview.proposed });
+    }
+    if (previewSections.length === 0) {
+      previewSections.push({ label: 'Policy preview', text: JSON.stringify(preview, null, 2) });
+    }
+  }
+
+  return (
+    <article className={`${panelCls} space-y-4`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-mono text-base font-bold text-cyan-200 flex items-center gap-2 break-all">
+            <Users className="h-4 w-4 shrink-0 text-violet-400" aria-hidden />
+            {group.cn}
+          </h2>
+          {group.description && <p className="text-sm text-slate-300 mt-0.5">{group.description}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          {group.gidNumber !== undefined && group.gidNumber !== '' && (
+            <Badge tone="muted">GID {group.gidNumber}</Badge>
+          )}
+          {canManage && (
+            <button
+              type="button"
+              disabled={busy !== ''}
+              onClick={() => void deleteGroup()}
+              className={`${btnSmall} min-h-11 bg-rose-500/10 border-rose-500/40 text-rose-200 hover:bg-rose-500/20`}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden /> Delete group
+            </button>
+          )}
+        </div>
+      </div>
+
+      <section aria-label={`Members of ${group.cn}`} className="space-y-2">
+        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300">
+          Members ({group.members.length})
+        </h3>
+        {group.members.length === 0 ? (
+          <p className="text-sm text-slate-300">No members yet.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {group.members.map((member) => (
+              <li
+                key={member}
+                className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs font-mono bg-slate-900 border border-slate-700 text-slate-100"
+              >
+                {member}
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={busy !== ''}
+                    onClick={() => void removeMember(member)}
+                    aria-label={`Remove ${member} from ${group.cn}`}
+                    title={`Remove ${member}`}
+                    className="inline-flex items-center justify-center min-h-9 min-w-9 rounded-full text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-rose-300"
+                  >
+                    <UserMinus className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage && (
+          <MemberAdder
+            cn={group.cn}
+            members={group.members}
+            busy={busy !== ''}
+            onAdd={addMember}
+          />
+        )}
+      </section>
+
+      <section
+        aria-label={`Authorized destinations for ${group.cn}`}
+        className="pt-3 border-t border-slate-800 space-y-3"
+      >
+        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+          <Shield className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
+          Authorized destinations / tags (Headscale ACL)
+          {dirty && <Badge tone="warn">unsaved changes</Badge>}
+        </h3>
+
+        {rows.length === 0 ? (
+          <p className="text-sm text-slate-300">
+            No destinations — this group grants no network access.
+            {canManage ? ' Add a row to grant access.' : ''}
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {rows.map((row, index) => {
+              const errors = rowErrors[index];
+              const destId = `acl-${slug}-${row.id}-destination`;
+              const portsId = `acl-${slug}-${row.id}-ports`;
+              return (
+                <li key={row.id} className="space-y-1.5">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex-[2] min-w-[180px]">
+                      <label htmlFor={destId} className={labelCls}>
+                        Destination {index + 1}
+                      </label>
+                      <input
+                        id={destId}
+                        type="text"
+                        disabled={!canManage || busy !== ''}
+                        value={row.destination}
+                        onChange={(e) => updateRow(row.id, { destination: e.target.value })}
+                        placeholder="10.11.5.0/24, tag:server, autogroup:member, *"
+                        aria-invalid={Boolean(errors.destination)}
+                        aria-describedby={errors.destination ? `${destId}-error` : undefined}
+                        className={`${inputCls} ${errors.destination ? 'border-rose-500/70' : ''}`}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-[130px]">
+                      <label htmlFor={portsId} className={labelCls}>
+                        Ports
+                      </label>
+                      <input
+                        id={portsId}
+                        type="text"
+                        disabled={!canManage || busy !== ''}
+                        value={row.ports}
+                        onChange={(e) => updateRow(row.id, { ports: e.target.value })}
+                        placeholder="*, 443, 8000-8010"
+                        aria-invalid={Boolean(errors.ports)}
+                        aria-describedby={errors.ports ? `${portsId}-error` : undefined}
+                        className={`${inputCls} ${errors.ports ? 'border-rose-500/70' : ''}`}
+                      />
+                    </div>
+                    {canManage && (
+                      <button
+                        type="button"
+                        disabled={busy !== ''}
+                        onClick={() => removeRow(row.id)}
+                        aria-label={`Remove destination row ${index + 1} (${row.destination || 'empty'}) from ${group.cn}`}
+                        className={`${btnSmall} min-h-11 bg-slate-900 border-slate-700 text-rose-200 hover:border-rose-400/60`}
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden /> Remove
+                      </button>
+                    )}
+                  </div>
+                  {errors.destination && (
+                    <p id={`${destId}-error`} role="alert" className="text-xs font-mono text-rose-300">
+                      {errors.destination}
+                    </p>
+                  )}
+                  {errors.ports && (
+                    <p id={`${portsId}-error`} role="alert" className="text-xs font-mono text-rose-300">
+                      {errors.ports}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {canManage && (
+          <>
+            <p className="text-xs text-slate-300">
+              Sync sends the unique destinations × unique ports across all rows to the Headscale
+              policy.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy !== ''} onClick={addRow} className={btnGhost}>
+                <Plus className="h-4 w-4" aria-hidden /> Add destination
+              </button>
+              <button
+                type="button"
+                disabled={busy !== ''}
+                aria-expanded={previewOpen}
+                onClick={() => (previewOpen ? setPreviewOpen(false) : void loadPreview())}
+                className={btnGhost}
+              >
+                <Eye className="h-4 w-4" aria-hidden />
+                {busy === 'preview' ? 'Loading preview…' : previewOpen ? 'Hide preview' : 'Preview policy'}
+              </button>
+              <button
+                type="button"
+                disabled={busy !== '' || !aclValid}
+                onClick={() => void syncAcl()}
+                className={btnPrimary}
+              >
+                <Shield className="h-4 w-4" aria-hidden />
+                {busy === 'sync' ? 'Syncing…' : 'Sync ACL'}
+              </button>
+            </div>
+            {!aclValid && (
+              <p role="alert" className="text-xs font-mono text-rose-300">
+                Fix the highlighted destination/port errors before syncing.
+              </p>
+            )}
+          </>
+        )}
+
+        {previewOpen && (
+          <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-950 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-mono uppercase tracking-wider text-slate-300">
+                Policy preview
+              </h4>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(false)}
+                aria-label="Close policy preview"
+                className="inline-flex items-center justify-center min-h-9 min-w-9 rounded text-slate-300 hover:text-slate-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            {busy === 'preview' ? (
+              <SkeletonRows rows={3} label="Loading policy preview" />
+            ) : previewError ? (
+              <p className="text-sm text-slate-300">{previewError}</p>
+            ) : (
+              previewSections.map((section) => (
+                <div key={section.label} className="space-y-1">
+                  <h5 className="text-xs font-mono text-cyan-300">{section.label}</h5>
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-[#0a0f1d] border border-slate-800 p-3 text-xs font-mono text-slate-100">
+                    {section.text}
+                  </pre>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </section>
+    </article>
+  );
+}
+
+/* ---------------- Page ---------------- */
+
+export default function GroupsPage() {
+  const { data, loading, error, reload } = useApi<GroupsResponse>('/api/groups');
+  const toast = useToast();
+  const [search, setSearch] = useState('');
+  const [newCn, setNewCn] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [cnError, setCnError] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const groups = useMemo(() => data?.groups ?? [], [data]);
+  const rules = useMemo(() => data?.rules ?? [], [data]);
+  const canCreate = Boolean(data?.canCreateGroup);
+  const canManage = Boolean(data?.canManageGroups);
+
+  const ruleFor = (cn: string) =>
+    rules.find((r) => r.groupCn.toLowerCase() === cn.toLowerCase());
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter((group) => {
+      const rule = rules.find((r) => r.groupCn.toLowerCase() === group.cn.toLowerCase());
+      const haystack = [
+        group.cn,
+        group.description ?? '',
+        ...group.members,
+        ...(rule?.destinations ?? []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [groups, rules, search]);
 
   async function createGroup(e: React.FormEvent) {
     e.preventDefault();
-    if (!newGroupCn.trim()) return;
-    setError('');
-    const res = await fetch('/api/groups', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cn: newGroupCn.trim(), description: newGroupDesc.trim() || undefined }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error || 'Failed to create group');
+    const cn = newCn.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(cn)) {
+      setCnError('Group name must start with a letter or digit and use only letters, digits, dots, underscores, or hyphens.');
       return;
     }
-    setNewGroupCn('');
-    setNewGroupDesc('');
-    await loadGroups();
-  }
-
-  async function mutateMember(cn: string, username: string, method: 'POST' | 'DELETE') {
-    setError('');
-    const res = await fetch(`/api/groups/${encodeURIComponent(cn)}/members`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error || 'Failed to update membership');
+    if (groups.some((g) => g.cn.toLowerCase() === cn.toLowerCase())) {
+      setCnError(`A group named ${cn} already exists.`);
       return;
     }
-    setMemberInputs((prev) => ({ ...prev, [cn]: '' }));
-    await loadGroups();
-  }
-
-  async function saveAccessCidrs(cn: string) {
-    setError('');
-    const raw = cidrInputs[cn] || '';
-    const destinations = raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await fetch(`/api/groups/${encodeURIComponent(cn)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destinations, ports: ['*'] }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error || 'Failed to sync firewall access rules');
-      return;
+    setCnError('');
+    setCreating(true);
+    try {
+      const created = await apiFetch<MutationResponse>('/api/groups', {
+        method: 'POST',
+        body: JSON.stringify({ cn, description: newDesc.trim() || undefined }),
+      });
+      toast('success', `Created group ${cn}.`);
+      toastWarnings(toast, created);
+      setNewCn('');
+      setNewDesc('');
+      await reload();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to create group');
+    } finally {
+      setCreating(false);
     }
-    await loadGroups();
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-mono text-2xl font-bold text-cyan-300">GROUPS & FIREWALL ACLS</h1>
-        <p className="text-sm text-slate-400">
-          Manage Axonwall OpenLDAP groups and map each group to private subnets behind your
-          firewalls. Changes push directly to Headscale ACL policy.
-        </p>
-      </div>
+      <PageHeader title="GROUPS & FIREWALL ACLS">
+        Manage Axonwall OpenLDAP groups and map each group to private subnets behind your
+        firewalls. Changes push directly to Headscale ACL policy.
+      </PageHeader>
 
-      {error && (
-        <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs font-mono text-rose-200">
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} onRetry={() => void reload()} />
 
       {canCreate && (
-        <form
-          onSubmit={createGroup}
-          className="rounded-xl bg-[#0a0f1d]/90 border border-cyan-500/25 p-5 flex flex-wrap items-end gap-3"
-        >
-          <div className="flex-1 min-w-[180px] space-y-1">
-            <label className="block text-[11px] font-mono uppercase text-slate-400">
-              New LDAP Group (cn)
-            </label>
-            <input
-              type="text"
-              required
-              value={newGroupCn}
-              onChange={(e) => setNewGroupCn(e.target.value)}
-              placeholder="ops-oltorf"
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100"
-            />
+        <form onSubmit={(e) => void createGroup(e)} className={`${panelCls} border-cyan-500/25`}>
+          <h2 className="font-mono text-base font-bold text-cyan-200 mb-3">Create group</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[180px]">
+              <Field
+                id="new-group-cn"
+                label="New LDAP group (cn)"
+                hint="e.g. ops-oltorf"
+                error={cnError || undefined}
+              >
+                <input
+                  id="new-group-cn"
+                  type="text"
+                  required
+                  value={newCn}
+                  disabled={creating}
+                  onChange={(e) => {
+                    setNewCn(e.target.value);
+                    if (cnError) setCnError('');
+                  }}
+                  placeholder="ops-oltorf"
+                  aria-invalid={Boolean(cnError)}
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+            <div className="flex-1 min-w-[220px]">
+              <Field id="new-group-description" label="Description (optional)">
+                <input
+                  id="new-group-description"
+                  type="text"
+                  value={newDesc}
+                  disabled={creating}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  placeholder="Oltorf data center operators"
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+            <button type="submit" disabled={creating || !newCn.trim()} className={btnPrimary}>
+              <Plus className="h-4 w-4" aria-hidden />
+              {creating ? 'Creating…' : 'Create group'}
+            </button>
           </div>
-          <div className="flex-1 min-w-[220px] space-y-1">
-            <label className="block text-[11px] font-mono uppercase text-slate-400">
-              Description
-            </label>
-            <input
-              type="text"
-              value={newGroupDesc}
-              onChange={(e) => setNewGroupDesc(e.target.value)}
-              placeholder="Oltorf data center operators"
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100"
-            />
-          </div>
-          <button
-            type="submit"
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs font-bold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" /> Create Group
-          </button>
         </form>
       )}
 
-      {loading ? (
-        <div className="p-10 text-center text-xs font-mono text-slate-500">Querying OpenLDAP...</div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {groups.map((g) => {
-            const rule = rules.find((r) => r.groupCn.toLowerCase() === g.cn.toLowerCase());
-            const currentCidrInput =
-              cidrInputs[g.cn] !== undefined ? cidrInputs[g.cn] : (rule?.destinations || []).join(', ');
-            return (
-              <div
-                key={g.cn}
-                className="rounded-xl bg-[#0a0f1d]/90 border border-slate-800 p-5 space-y-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-base font-bold text-cyan-200 flex items-center gap-2">
-                      <Users className="h-4 w-4 text-violet-400" />
-                      {g.cn}
-                    </div>
-                    {g.description && <p className="text-xs text-slate-400 mt-0.5">{g.description}</p>}
-                  </div>
-                  {g.gidNumber && (
-                    <span className="text-[11px] font-mono text-slate-500">GID {g.gidNumber}</span>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[11px] font-mono uppercase text-slate-400">
-                    Members ({g.members.length})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {g.members.length === 0 ? (
-                      <span className="text-xs font-mono text-slate-500">No members</span>
-                    ) : (
-                      g.members.map((m) => (
-                        <span
-                          key={m}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-slate-900 border border-slate-700 text-slate-200"
-                        >
-                          {m}
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => mutateMember(g.cn, m, 'DELETE')}
-                              className="text-rose-400 hover:text-rose-300 cursor-pointer"
-                              title={`Remove ${m}`}
-                            >
-                              <UserMinus className="h-3 w-3" />
-                            </button>
-                          )}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                  {canManage && (
-                    <div className="flex gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={memberInputs[g.cn] || ''}
-                        onChange={(e) =>
-                          setMemberInputs((prev) => ({ ...prev, [g.cn]: e.target.value }))
-                        }
-                        placeholder="Add LDAP username..."
-                        className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const u = (memberInputs[g.cn] || '').trim();
-                          if (u) mutateMember(g.cn, u, 'POST');
-                        }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-violet-500/20 hover:bg-violet-500/35 text-violet-200 border border-violet-500/40 text-xs font-mono cursor-pointer"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" /> Add
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="pt-3 border-t border-slate-800 space-y-2">
-                  <div className="text-[11px] font-mono uppercase text-slate-400 flex items-center gap-1.5">
-                    <Shield className="h-3.5 w-3.5 text-emerald-400" />
-                    Authorized Subnets / Tags (Headscale ACL)
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      disabled={!canManage}
-                      value={currentCidrInput}
-                      onChange={(e) =>
-                        setCidrInputs((prev) => ({ ...prev, [g.cn]: e.target.value }))
-                      }
-                      placeholder="10.11.5.0/24, 10.80.0.0/24"
-                      className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 disabled:opacity-60 text-xs font-mono text-emerald-200"
-                    />
-                    {canManage && (
-                      <button
-                        type="button"
-                        onClick={() => saveAccessCidrs(g.cn)}
-                        className="px-3 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-500/40 text-xs font-mono cursor-pointer"
-                      >
-                        Sync ACL
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+      <div className="max-w-md">
+        <label htmlFor="groups-search" className={labelCls}>
+          Search groups
+        </label>
+        <div className="relative">
+          <Search
+            className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden
+          />
+          <input
+            id="groups-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Group, description, member, destination…"
+            className={`${inputCls} pl-9`}
+          />
         </div>
-      )}
+      </div>
+
+      {loading && !data ? (
+        <div className={panelCls}>
+          <SkeletonRows rows={5} label="Loading groups" />
+        </div>
+      ) : data && groups.length === 0 ? (
+        <EmptyState>
+          No LDAP groups found.
+          {canCreate
+            ? ' Create the first group above, then add members and destinations.'
+            : ' Ask an admin to create a group and add you to it.'}
+        </EmptyState>
+      ) : data ? (
+        <>
+          <p aria-live="polite" className="text-sm font-mono text-slate-300">
+            Showing {visible.length} of {groups.length} group{groups.length === 1 ? '' : 's'}
+            {search.trim() ? ` matching “${search.trim()}”` : ''}.
+          </p>
+          {visible.length === 0 ? (
+            <EmptyState>
+              <p>No groups match “{search.trim()}”.</p>
+              <button type="button" onClick={() => setSearch('')} className={`${btnGhost} mt-3`}>
+                Clear search
+              </button>
+            </EmptyState>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              {visible.map((group) => (
+                <GroupCard
+                  key={group.cn}
+                  group={group}
+                  rule={ruleFor(group.cn)}
+                  canManage={canManage}
+                  onChanged={reload}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
