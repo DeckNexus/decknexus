@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "jose": "^6.0.10",
-    "ldapts": "^7.4.0",
+    "ldapts": "^9.3.6",
     "lucide-react": "^1.90.0",
     "next": "^15.5.0",
     "qrcode": "^1.5.4",
