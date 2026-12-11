@@ -2,13 +2,12 @@ import { NextResponse } from 'next/server';
 import { loadConfig } from '@/lib/config';
 import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { readAuditEvents } from '@/lib/users-admin';
+import { readAuditEvents } from '@/lib/audit';
 
 /**
- * §7.4 audit viewer API (admin). Contract with Slice A's audit.ts:
- * JSONL at DECKNEXUS_AUDIT_LOG_PATH or <stateDir>/audit.jsonl, one
- * {ts,actor,action,target,ip,outcome} per line; absent file → {events:[]}.
- * Query: ?limit= (1..1000, default 200) &action= &actor=. Newest first.
+ * §7.4 audit viewer API (admin). Single reader: src/lib/audit.ts
+ * readAuditEvents over cfg.auditLogPath. Query: ?limit= &action= &actor=.
+ * Newest first; sourceIp is also exposed as ip for the UI.
  */
 export async function GET(req: Request) {
   const cfg = loadConfig();
@@ -20,11 +19,15 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const limitRaw = Number.parseInt(url.searchParams.get('limit') || '', 10);
   try {
-    const events = await readAuditEvents(cfg, {
-      limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
-      action: url.searchParams.get('action') || undefined,
-      actor: url.searchParams.get('actor') || undefined,
-    });
+    const raw = await readAuditEvents(
+      {
+        limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
+        action: url.searchParams.get('action') || undefined,
+        actor: url.searchParams.get('actor') || undefined,
+      },
+      cfg
+    );
+    const events = raw.map((e) => ({ ...e, ip: e.sourceIp }));
     return NextResponse.json({ events }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return NextResponse.json(

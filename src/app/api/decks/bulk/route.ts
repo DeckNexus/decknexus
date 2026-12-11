@@ -11,7 +11,7 @@ import {
 } from '@/lib/quarantine';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 const BulkSchema = z.object({
   action: z.enum(['quarantine', 'revoke', 'expire']),
@@ -98,13 +98,13 @@ export async function POST(req: Request) {
     }
 
     const succeeded = results.filter((r) => r.ok).length;
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: user.username,
         action: `device.bulk_${action}`,
         target: ids.join(','),
-        ip,
-        outcome: succeeded === ids.length ? 'ok' : succeeded === 0 ? 'error' : 'partial',
+        sourceIp: ip,
+        ...mapAuditOutcome(succeeded === ids.length ? 'ok' : succeeded === 0 ? 'error' : 'partial'),
       },
       cfg
     );

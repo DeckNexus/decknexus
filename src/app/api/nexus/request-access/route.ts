@@ -6,7 +6,7 @@ import { evaluateUserNetworkAccess, loadGroupAccessRules } from '@/lib/policy';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §6.5/§7.4 access requests. The existing GET /api/nexus hides restricted
@@ -79,13 +79,13 @@ export async function POST(req: Request) {
     nodeName: parsed.data.nodeName,
     reason: parsed.data.reason,
   });
-  await appendAuditEvent(
+  auditEvent(
     {
       actor: user.username,
       action: 'access.request',
       target: parsed.data.prefix,
-      ip: extractClientIp(req),
-      outcome: delivery.delivered ? 'ok' : delivery.skipped ? 'no-webhook' : 'delivery-failed',
+      sourceIp: extractClientIp(req),
+      ...mapAuditOutcome(delivery.delivered ? 'ok' : delivery.skipped ? 'no-webhook' : 'delivery-failed'),
     },
     cfg
   );

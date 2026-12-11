@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Client, Change, Attribute } from 'ldapts';
 import { assertSecureLdapUrl, loadConfig, type DeckNexusConfig } from './config';
 import { HeadscaleClient } from './headscale';
@@ -10,14 +8,9 @@ import {
 import { effectiveNodeOwner, loadQuarantineMap } from './quarantine';
 
 /**
- * User administration + audit-log reading (Plan I §7.4).
- *
- * Slice A owns src/lib/ldap.ts (no list-users / create-user / admin-reset
- * API there), so the LDAP operations this slice needs live here, built on
- * the same service-bind pattern. Audit reading follows the contract Slice A
- * is implementing in src/lib/audit.ts: JSONL at DECKNEXUS_AUDIT_LOG_PATH or
- * <stateDir>/audit.jsonl, one {ts,actor,action,target,ip,outcome} object
- * per line. Absent file = no events yet, not an error.
+ * User administration (Plan I §7.4). LDAP operations live here on the
+ * service-bind pattern. Audit events go through src/lib/audit.ts
+ * (auditEvent/readAuditEvents) — the single writer/reader.
  */
 
 export interface AdminUserRecord {
@@ -292,84 +285,3 @@ export async function listAdminUsers(
   );
   return { users: records, authMode: cfg.authMode, degraded };
 }
-
-// ---------------------------------------------------------------------------
-// Audit log (contract with Slice A's src/lib/audit.ts — see header).
-// ---------------------------------------------------------------------------
-
-export interface AuditEvent {
-  ts: string;
-  actor: string;
-  action: string;
-  target?: string;
-  ip?: string;
-  outcome: string;
-  [key: string]: unknown;
-}
-
-export function auditLogPath(
-  cfg: DeckNexusConfig = loadConfig(),
-  env: Record<string, string | undefined> = process.env
-): string {
-  const explicit = (env.DECKNEXUS_AUDIT_LOG_PATH || '').trim();
-  if (explicit) return explicit;
-  return path.join(path.dirname(cfg.groupRulesPath), 'audit.jsonl');
-}
-
-/** Append one audit event (best-effort; never throws into a mutation). */
-export async function appendAuditEvent(
-  event: Omit<AuditEvent, 'ts'> & { ts?: string },
-  cfg: DeckNexusConfig = loadConfig(),
-  env: Record<string, string | undefined> = process.env
-): Promise<void> {
-  try {
-    const filePath = auditLogPath(cfg, env);
-    await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o750 });
-    const line = JSON.stringify({ ts: new Date().toISOString(), ...event }) + '\n';
-    await fs.appendFile(filePath, line, { mode: 0o640 });
-  } catch {
-    // Audit persistence is Slice A's audit.ts responsibility long-term;
-    // a failed append must not fail the user-visible mutation here.
-  }
-}
-
-/** Parse JSONL audit content; malformed lines are skipped, newest first. */
-export function parseAuditJsonl(
-  content: string,
-  opts: { limit?: number; action?: string; actor?: string } = {}
-): AuditEvent[] {
-  const events: AuditEvent[] = [];
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      const parsed = JSON.parse(trimmed) as AuditEvent;
-      if (!parsed || typeof parsed !== 'object' || typeof parsed.action !== 'string') continue;
-      if (opts.action && parsed.action !== opts.action) continue;
-      if (opts.actor && String(parsed.actor || '').toLowerCase() !== opts.actor.toLowerCase()) continue;
-      events.push(parsed);
-    } catch {
-      continue;
-    }
-  }
-  events.sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
-  const limit = Math.min(Math.max(opts.limit ?? 200, 1), 1000);
-  return events.slice(0, limit);
-}
-
-export async function readAuditEvents(
-  cfg: DeckNexusConfig = loadConfig(),
-  opts: { limit?: number; action?: string; actor?: string } = {},
-  env: Record<string, string | undefined> = process.env
-): Promise<AuditEvent[]> {
-  try {
-    const content = await fs.readFile(auditLogPath(cfg, env), 'utf8');
-    return parseAuditJsonl(content, opts);
-  } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT') {
-      return [];
-    }
-    throw err;
-  }
-}
-

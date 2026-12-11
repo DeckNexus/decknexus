@@ -2,8 +2,8 @@
  * DNS / MagicDNS visibility (Plan I §7.3, §11 Q5: portal config is the
  * source of truth, read-only display).
  *
- * Env (read directly from process.env; Slice A owns the config.ts schema —
- * reconcile these names into .env.example / schema there):
+ * Values are validated/parsed by src/lib/config.ts; loadDnsConfigFromCfg
+ * is the production path, loadDnsConfig(env) remains for tests:
  *   DECKNEXUS_MAGICDNS_SUFFIX       e.g. "tailnet.example.com" (no leading dot)
  *   DECKNEXUS_DNS_NAMESERVERS       comma-separated global nameserver IPs
  *   DECKNEXUS_DNS_SPLIT             split-DNS: "corp.example.com=10.0.0.53,10.0.0.54;lab.example.com=10.1.0.53"
@@ -100,4 +100,16 @@ export function dnsClientSnippets(cfg: DnsConfig): Array<{ label: string; comman
     });
   }
   return snippets;
+}
+
+import type { DeckNexusConfig } from './config';
+
+/** Production path: DNS settings from validated portal config. */
+export function loadDnsConfigFromCfg(cfg: DeckNexusConfig): DnsConfig {
+  return loadDnsConfig({
+    DECKNEXUS_MAGICDNS_SUFFIX: cfg.magicDnsSuffix,
+    DECKNEXUS_DNS_NAMESERVERS: cfg.dnsNameservers.join(','),
+    DECKNEXUS_DNS_SPLIT: cfg.dnsSplit,
+    DECKNEXUS_DNS_SEARCH_DOMAINS: cfg.dnsSearchDomains.join(','),
+  });
 }

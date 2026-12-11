@@ -5,7 +5,8 @@ import { consumeToken } from '@/lib/invites';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { invalidateLdapProfileCache } from '@/lib/session';
-import { appendAuditEvent, createLdapUser } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
+import { createLdapUser } from '@/lib/users-admin';
 
 const AcceptSchema = z.object({
   token: z.string().min(16).max(256),
@@ -79,13 +80,13 @@ export async function POST(req: Request) {
     }
     invalidateLdapProfileCache(record.username);
     credentialMutationLimiter.reset(limitKey);
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: record.username,
         action: 'user.invite_accept',
         target: record.username,
-        ip,
-        outcome: failedGroups.length ? 'partial' : 'ok',
+        sourceIp: ip,
+        ...mapAuditOutcome(failedGroups.length ? 'partial' : 'ok'),
       },
       cfg
     );
@@ -95,8 +96,8 @@ export async function POST(req: Request) {
     );
   } catch (err) {
     // Token is already consumed (single-use); the admin must re-invite.
-    await appendAuditEvent(
-      { actor: record.username, action: 'user.invite_accept', target: record.username, ip, outcome: 'error' },
+    auditEvent(
+      { actor: record.username, action: 'user.invite_accept', target: record.username, sourceIp: ip, ...mapAuditOutcome('error') },
       cfg
     );
     return NextResponse.json(

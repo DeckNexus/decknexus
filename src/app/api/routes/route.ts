@@ -5,7 +5,7 @@ import { notify } from '@/lib/notifications';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §7.1 subnet-route / exit-node approval.
@@ -84,13 +84,13 @@ export async function POST(req: Request) {
       parsed.data.prefix,
       parsed.data.action
     );
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: user.username,
         action: `route.${parsed.data.action}`,
         target: `${result.nodeId}:${result.prefix}`,
-        ip,
-        outcome: 'ok',
+        sourceIp: ip,
+        ...mapAuditOutcome('ok'),
       },
       cfg
     );
@@ -102,13 +102,13 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ ok: true, ...result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: user.username,
         action: `route.${parsed.data.action}`,
         target: `${parsed.data.nodeId}:${parsed.data.prefix}`,
-        ip,
-        outcome: 'error',
+        sourceIp: ip,
+        ...mapAuditOutcome('error'),
       },
       cfg
     );

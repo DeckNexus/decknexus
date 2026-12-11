@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { loadConfig } from '@/lib/config';
-import { dnsClientSnippets, loadDnsConfig, magicDnsName } from '@/lib/dns';
+import { dnsClientSnippets, loadDnsConfigFromCfg, magicDnsName } from '@/lib/dns';
 import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { summarizeExitNodes, parseNodeRoutes, HeadscaleRoutesClient } from '@/lib/routes';
 import { sanitizePublicError } from '@/lib/security';
@@ -12,7 +12,7 @@ export async function GET() {
   const user = await getSessionUser(cfg);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const dns = loadDnsConfig();
+  const dns = loadDnsConfigFromCfg(cfg);
   let devices: Array<{ id: string; name: string; magicDnsName: string | null; ipAddresses: string[]; online: boolean }> = [];
   let exitNodes: Array<{ nodeId: string; nodeName: string; magicDnsName: string | null; online: boolean; command: string }> = [];
   let degraded: string[] = [];

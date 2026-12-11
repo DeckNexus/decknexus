@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { loadConfig } from './config';
 
 /**
  * Webhook notifications (Plan I §7.4, §11 Q6: webhook transport).
@@ -8,7 +9,7 @@ import crypto from 'node:crypto';
  * delivered, skipped (no webhook configured), or failed. Callers that care
  * (invite / password-reset token delivery) must check `delivered`.
  *
- * Env (read directly; Slice A owns the config.ts schema — reconcile there):
+ * Config (validated in src/lib/config.ts; opts.env overrides for tests):
  *   DECKNEXUS_WEBHOOK_URL     POST target; unset = notifications disabled
  *   DECKNEXUS_WEBHOOK_SECRET  optional HMAC-SHA256 signing secret; when set,
  *                             requests carry `x-decknexus-signature: sha256=<hex>`
@@ -51,8 +52,22 @@ export async function notify(
   fields: Record<string, unknown> = {},
   opts: NotifyOptions = {}
 ): Promise<NotificationResult> {
-  const env = opts.env ?? process.env;
-  const url = (env.DECKNEXUS_WEBHOOK_URL || '').trim();
+  const env = opts.env;
+  let url = '';
+  let secretFromCfg = '';
+  let portalFromCfg = '';
+  if (env) {
+    url = (env.DECKNEXUS_WEBHOOK_URL || '').trim();
+  } else {
+    try {
+      const cfg = loadConfig();
+      url = cfg.webhookUrl;
+      secretFromCfg = cfg.webhookSecret;
+      portalFromCfg = cfg.portalName;
+    } catch {
+      return { delivered: false, error: 'Invalid DeckNexus configuration' };
+    }
+  }
   if (!url) return { delivered: false, skipped: true };
 
   let parsed: URL;
@@ -72,11 +87,11 @@ export async function notify(
   const body = JSON.stringify({
     type,
     ts: new Date().toISOString(),
-    portal: (env.DECKNEXUS_PORTAL_NAME || 'DeckNexus').trim(),
+    portal: (env?.DECKNEXUS_PORTAL_NAME || portalFromCfg || 'DeckNexus').trim(),
     ...fields,
   });
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const secret = (env.DECKNEXUS_WEBHOOK_SECRET || '').trim();
+  const secret = (env?.DECKNEXUS_WEBHOOK_SECRET || secretFromCfg || '').trim();
   if (secret) {
     const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
     headers['x-decknexus-signature'] = `sha256=${sig}`;

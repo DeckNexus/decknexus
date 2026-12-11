@@ -85,6 +85,15 @@ export interface DeckNexusConfig {
   buildCommit: string;
   standaloneAdminUser: string;
   standaloneAdminPassword: string;
+  magicDnsSuffix: string;
+  dnsNameservers: string[];
+  dnsSplit: string;
+  dnsSearchDomains: string[];
+  webhookUrl: string;
+  webhookSecret: string;
+  tokenStatePath: string;
+  inviteTtlHours: number;
+  passwordResetTtlMinutes: number;
 }
 
 export const KNOWN_ENV_KEYS = new Set([
@@ -115,6 +124,10 @@ export const KNOWN_ENV_KEYS = new Set([
   'DECKNEXUS_STANDALONE_ADMIN_USER', 'DECKNEXUS_STANDALONE_ADMIN_PASSWORD',
   'DECKNEXUS_STANDALONE_ADMIN_PASSWORD_FILE',
   'DECKNEXUS_CADDY_PATH', 'DECKNEXUS_ENV_FILE', 'DECKNEXUS_ENV_PATH',
+  'DECKNEXUS_MAGICDNS_SUFFIX', 'DECKNEXUS_DNS_NAMESERVERS', 'DECKNEXUS_DNS_SPLIT',
+  'DECKNEXUS_DNS_SEARCH_DOMAINS', 'DECKNEXUS_WEBHOOK_URL', 'DECKNEXUS_WEBHOOK_SECRET',
+  'DECKNEXUS_WEBHOOK_SECRET_FILE', 'DECKNEXUS_TOKEN_STATE_PATH',
+  'DECKNEXUS_INVITE_TTL_HOURS', 'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES',
 ]);
 
 const warnedKeys = new Set<string>();
@@ -327,6 +340,29 @@ function parseConfig(env: Env): DeckNexusConfig {
   const deviceStatePath = (pick(env, 'DECKNEXUS_DEVICE_STATE_PATH') || path.join(stateDir, 'device-quarantine.json')).trim();
   const trustedProxies = (pick(env, 'DECKNEXUS_TRUSTED_PROXIES') || '').split(',').map((s) => s.trim()).filter(Boolean);
 
+
+  const magicDnsSuffix = (pick(env, 'DECKNEXUS_MAGICDNS_SUFFIX') || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (magicDnsSuffix && !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(magicDnsSuffix)) {
+    throw new ConfigError(`Invalid hostname for DECKNEXUS_MAGICDNS_SUFFIX: "${magicDnsSuffix}"`);
+  }
+  const splitCsv = (key: string) => (pick(env, key) || '').split(',').map((v) => v.trim()).filter(Boolean);
+  const dnsNameservers = splitCsv('DECKNEXUS_DNS_NAMESERVERS');
+  for (const ns of dnsNameservers) {
+    const v4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(ns) && ns.split('.').every((o) => Number(o) <= 255);
+    const v6 = /^[0-9a-fA-F:]+$/.test(ns) && ns.includes(':');
+    if (!v4 && !v6) throw new ConfigError(`Invalid nameserver IP in DECKNEXUS_DNS_NAMESERVERS: "${ns}"`);
+  }
+  const dnsSearchDomains = splitCsv('DECKNEXUS_DNS_SEARCH_DOMAINS').map((d) => d.toLowerCase().replace(/^\.+|\.+$/g, ''));
+  const webhookUrlRaw = (pick(env, 'DECKNEXUS_WEBHOOK_URL') || '').trim().replace(/\/+$/, '');
+  if (webhookUrlRaw) {
+    let parsedWebhook: URL;
+    try { parsedWebhook = new URL(webhookUrlRaw); } catch { throw new ConfigError(`Invalid URL for DECKNEXUS_WEBHOOK_URL: "${webhookUrlRaw}"`); }
+    const loopback = LOOPBACK_HOSTS.has(parsedWebhook.hostname.toLowerCase());
+    if (parsedWebhook.protocol !== 'https:' && !(parsedWebhook.protocol === 'http:' && loopback)) {
+      throw new ConfigError('DECKNEXUS_WEBHOOK_URL must be https:// (http allowed only for loopback)');
+    }
+  }
+
   return {
     portalName: (pick(env, 'DECKNEXUS_PORTAL_NAME') || 'DeckNexus').trim(),
     publicUrl,
@@ -378,15 +414,25 @@ function parseConfig(env: Env): DeckNexusConfig {
     policySnapshotDir: path.join(stateDir, 'policy-snapshots'),
     policyShrinkThreshold: parseFloatStrict(env, 'DECKNEXUS_POLICY_SHRINK_THRESHOLD', 0.5, 0, 1),
     upstreamTimeoutMs: parseIntStrict(env, 'DECKNEXUS_UPSTREAM_TIMEOUT_MS', 8000, 500, 60_000),
-    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.1.0').trim(),
+    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.2.0').trim(),
     buildCommit: (pick(env, 'DECKNEXUS_BUILD_COMMIT') || '').trim(),
     standaloneAdminUser: (pick(env, 'DECKNEXUS_STANDALONE_ADMIN_USER') || 'admin').trim(),
     standaloneAdminPassword: readSecret(env, 'DECKNEXUS_STANDALONE_ADMIN_PASSWORD'),
+    magicDnsSuffix,
+    dnsNameservers,
+    dnsSplit: (pick(env, 'DECKNEXUS_DNS_SPLIT') || '').trim(),
+    dnsSearchDomains,
+    webhookUrl: webhookUrlRaw,
+    webhookSecret: readSecret(env, 'DECKNEXUS_WEBHOOK_SECRET'),
+    tokenStatePath: (pick(env, 'DECKNEXUS_TOKEN_STATE_PATH') || path.join(stateDir, 'auth-tokens.json')).trim(),
+    inviteTtlHours: parseIntStrict(env, 'DECKNEXUS_INVITE_TTL_HOURS', 72, 1, 24 * 30),
+    passwordResetTtlMinutes: parseIntStrict(env, 'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES', 60, 5, 24 * 60),
   };
 }
 
 /** Unauthenticated pre-login config: only what the login page needs (§4.6). */
 export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
+
   return {
     portalName: cfg.portalName,
     authMode: cfg.authMode,
@@ -399,6 +445,7 @@ export function getPublicConfig(cfg: DeckNexusConfig = loadConfig()) {
 
 /** Authenticated config (full feature surface, no secrets / internal URLs). */
 export function getAuthenticatedConfig(cfg: DeckNexusConfig = loadConfig()) {
+
   return {
     portalName: cfg.portalName,
     publicUrl: cfg.publicUrl,

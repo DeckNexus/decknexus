@@ -140,7 +140,7 @@ export async function readAuditEvents(
     events = [...ring];
   }
   if (opts.action) events = events.filter((e) => e.action === opts.action);
-  if (opts.actor) events = events.filter((e) => e.actor === opts.actor);
+  if (opts.actor) events = events.filter((e) => e.actor.toLowerCase() === (opts.actor as string).toLowerCase());
   if (opts.since) events = events.filter((e) => e.ts >= (opts.since as string));
   return events.slice(-limit).reverse();
 }
@@ -153,4 +153,15 @@ export async function flushAuditLog(): Promise<void> {
 /** Test helper. */
 export function recentAuditEventsForTests(): AuditEvent[] {
   return [...ring];
+}
+
+/** Alias matching the integration contract name. */
+export const auditEvent = audit;
+
+/** Map legacy Slice C outcome strings onto AuditOutcome, preserving raw. */
+export function mapAuditOutcome(raw: string | undefined): { outcome: AuditOutcome; detail?: Record<string, unknown> } {
+  if (!raw || raw === 'ok' || raw === 'success') return { outcome: 'success' };
+  if (raw === 'partial') return { outcome: 'success', detail: { rawOutcome: raw } };
+  if (raw === 'denied') return { outcome: 'denied' };
+  return { outcome: 'failure', detail: { rawOutcome: raw } };
 }

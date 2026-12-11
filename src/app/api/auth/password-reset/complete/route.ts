@@ -4,7 +4,8 @@ import { loadConfig } from '@/lib/config';
 import { consumeToken } from '@/lib/invites';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { revokeAllUserSessions } from '@/lib/session';
-import { adminSetUserPassword, appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
+import { adminSetUserPassword } from '@/lib/users-admin';
 
 const CompleteSchema = z.object({
   token: z.string().min(16).max(256),
@@ -58,8 +59,8 @@ export async function POST(req: Request) {
     await adminSetUserPassword(record.username, parsed.data.newPassword, cfg);
     revokeAllUserSessions(record.username);
     credentialMutationLimiter.reset(limitKey);
-    await appendAuditEvent(
-      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, ip, outcome: 'ok' },
+    auditEvent(
+      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, sourceIp: ip, ...mapAuditOutcome('ok') },
       cfg
     );
     return NextResponse.json(
@@ -67,8 +68,8 @@ export async function POST(req: Request) {
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
-    await appendAuditEvent(
-      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, ip, outcome: 'error' },
+    auditEvent(
+      { actor: record.username, action: 'auth.password_reset_complete', target: record.username, sourceIp: ip, ...mapAuditOutcome('error') },
       cfg
     );
     return NextResponse.json(

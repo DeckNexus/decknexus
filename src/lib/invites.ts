@@ -13,9 +13,8 @@ import { loadConfig, type DeckNexusConfig } from './config';
  * removes it before returning, so replay fails even if the caller then
  * errors. Expired tokens are pruned on every write.
  *
- * State path: DECKNEXUS_TOKEN_STATE_PATH, else <stateDir>/auth-tokens.json
- * where stateDir is the dirname of cfg.groupRulesPath. (Slice A owns the
- * config schema; reconcile the env name into .env.example there.)
+ * State path: cfg.tokenStatePath (DECKNEXUS_TOKEN_STATE_PATH, else
+ * <stateDir>/auth-tokens.json), validated in src/lib/config.ts.
  */
 
 export const TokenPurposeSchema = z.enum(['invite', 'password-reset']);
@@ -44,6 +43,7 @@ export function tokenStatePath(
 ): string {
   const explicit = (env.DECKNEXUS_TOKEN_STATE_PATH || '').trim();
   if (explicit) return explicit;
+  if (cfg.tokenStatePath) return cfg.tokenStatePath;
   return path.join(path.dirname(cfg.groupRulesPath), 'auth-tokens.json');
 }
 

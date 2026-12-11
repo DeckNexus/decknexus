@@ -6,7 +6,7 @@ import { LdapDirectoryClient, assertValidLdapIdent } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 const InviteSchema = z.object({
   username: z.string().trim().min(1).max(63),
@@ -57,8 +57,7 @@ export async function POST(req: Request) {
     if (existing) {
       return NextResponse.json({ error: `User "${username}" already exists` }, { status: 409 });
     }
-    const ttlHoursRaw = Number.parseInt(process.env.DECKNEXUS_INVITE_TTL_HOURS || '72', 10);
-    const ttlHours = Number.isFinite(ttlHoursRaw) ? Math.min(Math.max(ttlHoursRaw, 1), 24 * 30) : 72;
+    const ttlHours = cfg.inviteTtlHours;
     const issued = await issueToken(
       {
         purpose: 'invite',
@@ -80,13 +79,13 @@ export async function POST(req: Request) {
       inviteUrl,
       expiresAt: issued.expiresAt,
     });
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: user.username,
         action: 'user.invite',
         target: username,
-        ip: extractClientIp(req),
-        outcome: 'ok',
+        sourceIp: extractClientIp(req),
+        ...mapAuditOutcome('ok'),
       },
       cfg
     );

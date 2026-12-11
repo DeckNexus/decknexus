@@ -15,7 +15,8 @@ import {
   simulateAcl,
   summarizeExitNodes,
 } from '../routes';
-import { mergeAdminUsers, parseAuditJsonl } from '../users-admin';
+import { readAuditEvents } from '../audit';
+import { mergeAdminUsers } from '../users-admin';
 
 describe('DNS config (§7.3)', () => {
   it('parses suffix, nameservers, split DNS, search domains; drops junk', () => {
@@ -298,15 +299,20 @@ describe('users-admin merge + audit parse (§7.4)', () => {
     });
   });
 
-  it('parses JSONL newest-first, skips malformed, filters', () => {
+  it('audit reader: JSONL newest-first, skips malformed, filters (unified reader)', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'decknexus-audit-'));
+    const file = path.join(dir, 'audit.log');
     const content = [
-      JSON.stringify({ ts: '2026-12-11T01:00:00Z', actor: 'alice', action: 'route.approve', outcome: 'ok' }),
+      JSON.stringify({ ts: '2026-12-11T01:00:00Z', actor: 'alice', action: 'route.approve', outcome: 'success' }),
       'not json',
-      JSON.stringify({ ts: '2026-12-11T02:00:00Z', actor: 'bob', action: 'user.invite', outcome: 'ok' }),
+      JSON.stringify({ ts: '2026-12-11T02:00:00Z', actor: 'bob', action: 'user.invite', outcome: 'success' }),
       '',
     ].join('\n');
-    expect(parseAuditJsonl(content).map((e) => e.action)).toEqual(['user.invite', 'route.approve']);
-    expect(parseAuditJsonl(content, { actor: 'ALICE' })).toHaveLength(1);
-    expect(parseAuditJsonl('')).toEqual([]);
+    await fs.writeFile(file, content);
+    const cfg = loadConfig({ DECKNEXUS_AUDIT_LOG_PATH: file, DECKNEXUS_STATE_DIR: dir });
+    expect((await readAuditEvents({}, cfg)).map((e) => e.action)).toEqual(['user.invite', 'route.approve']);
+    expect(await readAuditEvents({ actor: 'ALICE' }, cfg)).toHaveLength(1);
+    const emptyCfg = loadConfig({ DECKNEXUS_AUDIT_LOG_PATH: path.join(dir, 'absent.log'), DECKNEXUS_STATE_DIR: dir });
+    expect(await readAuditEvents({}, emptyCfg)).toEqual([]);
   });
 });

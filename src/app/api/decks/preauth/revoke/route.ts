@@ -4,7 +4,7 @@ import { HeadscaleClient } from '@/lib/headscale';
 import { HeadscaleRoutesClient } from '@/lib/routes';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 /**
  * §6.2/§7.5 revoke an outstanding pre-auth key.
@@ -40,13 +40,13 @@ export async function DELETE(req: Request) {
     const owner = hsUsers.find((u) => u.name.toLowerCase() === targetUser.toLowerCase());
     const client = new HeadscaleRoutesClient(cfg);
     await client.expirePreAuthKey({ id, key: key.key || undefined, userId: owner?.id || undefined });
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: user.username,
         action: 'preauth.revoke',
         target: `${targetUser}:${id}`,
-        ip: extractClientIp(req),
-        outcome: 'ok',
+        sourceIp: extractClientIp(req),
+        ...mapAuditOutcome('ok'),
       },
       cfg
     );

@@ -5,7 +5,7 @@ import { issueToken } from '@/lib/invites';
 import { LdapDirectoryClient, assertValidLdapIdent } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
-import { appendAuditEvent } from '@/lib/users-admin';
+import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 
 const ResetRequestSchema = z.object({
   username: z.string().trim().min(1).max(63),
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       { status: 501 }
     );
   }
-  if (!(process.env.DECKNEXUS_WEBHOOK_URL || '').trim()) {
+  if (!cfg.webhookUrl) {
     return NextResponse.json(
       { error: 'Password reset delivery is not configured (DECKNEXUS_WEBHOOK_URL).' },
       { status: 501 }
@@ -74,8 +74,7 @@ export async function POST(req: Request) {
     const profile = await new LdapDirectoryClient(cfg).getUserProfile(username).catch(() => null);
     if (!profile) return generic;
 
-    const ttlRaw = Number.parseInt(process.env.DECKNEXUS_PASSWORD_RESET_TTL_MINUTES || '60', 10);
-    const ttlMinutes = Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, 5), 24 * 60) : 60;
+    const ttlMinutes = cfg.passwordResetTtlMinutes;
     const issued = await issueToken(
       { purpose: 'password-reset', username, email: profile.email, ttlMinutes },
       cfg
@@ -88,21 +87,21 @@ export async function POST(req: Request) {
       resetUrl,
       expiresAt: issued.expiresAt,
     });
-    await appendAuditEvent(
+    auditEvent(
       {
         actor: username,
         action: 'auth.password_reset_request',
         target: username,
-        ip,
-        outcome: delivery.delivered ? 'ok' : 'delivery-failed',
+        sourceIp: ip,
+        ...mapAuditOutcome(delivery.delivered ? 'ok' : 'delivery-failed'),
       },
       cfg
     );
   } catch {
-    await appendAuditEvent(
-      { actor: username, action: 'auth.password_reset_request', target: username, ip, outcome: 'error' },
+    auditEvent(
+      { actor: username, action: 'auth.password_reset_request', target: username, sourceIp: ip, ...mapAuditOutcome('error') },
       cfg
-    ).catch(() => undefined);
+    );
   }
   return generic;
 }
