@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
  * a warning at the call site.
  */
 
-const SCRYPT_N = 32768;
+const SCRYPT_N = 16384; // OWASP minimum; raise via re-hash on login if desired
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LEN = 64;

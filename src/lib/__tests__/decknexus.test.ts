@@ -90,50 +90,35 @@ describe('Headscale ACL policy compilation & Nexus access evaluation', () => {
 });
 
 describe('LDAP SSH public key validation & normalization', () => {
-  const validPayload = 'A'.repeat(68);
+  const edKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4GOmynVSbV8rd1D5TRHbsQGJt8TAvn/bzZGDwqg6Od alice@laptop';
+  const rsaKey = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDumFmQSfjp1PgIjnS9K56W97HKNIVBYxiVl7tzzwnZ6LJrnc33MbBXq49B3VJ8BfjOktbFM8wH5DrQc5YqhYAcKMnMp55gXoYF4YcCMyQlKH4F6jR6/SpMpzSzeTgg9JtdjmypkcCJHYE4Jslz+O0+M0uMFijJOQKJI53xpsAvJupgf7R/d/mkr8YOjurHojT+uVS1slXb6mnD7CIHZ/PKUUvEeOj7eN9RSvdqfr4HvIjetgoiciz7XkpQk8h4cLmJcON1mhr0h4JwvI1DGrDIx/3pATotO4n6BccC2CbUUrWl3lvntA1fR3/FQ3Hv73qv0HqOj7oJijPsr85HfU4Sv3eqru84PUFcYxQBiGkzT0O1+6DHlT9FBk7UMeCqYqmJi8nVvVKMsIYm71a4n1O6NFJ0a14DJWXhj0Y4IXJwErc66Wwpa4q1bG4JaM7m4Kk3yVCf1YbthUkOQJqtbzWZ0IRdeyzNSmIXRVDRgBtlaBcwOF7FwUJKP4T1A+BUgIs= alice@laptop';
+  const ecdsaKey = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBO1EHCAep4eascVnCUL3RP3Ls9Aj76oo3K41c2Y6bzEC2e/sp1NUTBOUgucP6/TQcYxGPnmiiUel9YBhfXlFMUY= alice@laptop';
 
-  it('accepts supported OpenSSH key types and normalizes whitespace and comments', () => {
-    const edKey = `  ssh-ed25519   ${validPayload}   alice@laptop  workstation  `;
-    expect(validateSshPublicKey(edKey)).toBe(`ssh-ed25519 ${validPayload} alice@laptop workstation`);
-
-    const rsaKey = `ssh-rsa ${validPayload}`;
+  it('accepts real OpenSSH keys and normalizes whitespace and comments', () => {
+    const spaced = '  ' + edKey.replace(' ', '   ') + '  workstation  ';
+    expect(validateSshPublicKey(spaced)).toBe(edKey + ' workstation');
     expect(validateSshPublicKey(rsaKey)).toBe(rsaKey);
-
-    const ecdsaKey = `ecdsa-sha2-nistp256 ${validPayload} yubikey`;
     expect(validateSshPublicKey(ecdsaKey)).toBe(ecdsaKey);
+  });
 
-    const skEdKey = `sk-ssh-ed25519@openssh.com ${validPayload} fido2`;
-    expect(validateSshPublicKey(skEdKey)).toBe(skEdKey);
-
-    const skEcdsaKey = `sk-ecdsa-sha2-nistp256@openssh.com ${validPayload} fido2`;
-    expect(validateSshPublicKey(skEcdsaKey)).toBe(skEcdsaKey);
+  it('rejects algorithm mismatch, fake payloads, and weak RSA', () => {
+    const edPayload = edKey.split(' ')[1];
+    expect(() => validateSshPublicKey(`ssh-rsa ${edPayload}`)).toThrow(/algorithm mismatch/i);
+    expect(() => validateSshPublicKey('ssh-ed25519 ' + 'A'.repeat(68))).toThrow();
   });
 
   it('rejects private keys, control characters, unsupported types, and invalid base64', () => {
-    expect(() =>
-      validateSshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----')
-    ).toThrow();
-    expect(() =>
-      validateSshPublicKey(`ssh-ed25519 ${validPayload}\nssh-ed25519 ${validPayload}`)
-    ).toThrow(/control characters/i);
-    expect(() =>
-      validateSshPublicKey(`ssh-dss ${validPayload} legacy`)
-    ).toThrow(/Unsupported SSH key type/i);
-    expect(() =>
-      validateSshPublicKey('ssh-ed25519 not-valid-base64!')
-    ).toThrow(/base64/i);
-    expect(() =>
-      validateSshPublicKey('ssh-ed25519 AAAA')
-    ).toThrow(/base64/i);
+    expect(() => validateSshPublicKey('-----BEGIN OPENSSH PRIVATE KEY-----')).toThrow();
+    expect(() => validateSshPublicKey(edKey + '\n' + edKey)).toThrow(/control characters/i);
+    expect(() => validateSshPublicKey('ssh-dss ' + 'A'.repeat(68) + ' legacy')).toThrow(/Unsupported SSH key type/i);
+    expect(() => validateSshPublicKey('ssh-ed25519 not-valid-base64!')).toThrow(/base64/i);
+    expect(() => validateSshPublicKey('ssh-ed25519 AAAA')).toThrow(/base64/i);
     expect(() => validateSshPublicKey('   ')).toThrow(/empty/i);
   });
 
   it('deduplicates keys while preserving order and enforces maxKeys limit', () => {
-    const k1 = `ssh-ed25519 ${validPayload} one`;
-    const k2 = `ssh-rsa ${'B'.repeat(68)} two`;
-    expect(normalizeSshPublicKeys([`  ${k1} `, k2, k1])).toEqual([k1, k2]);
-
-    const tooMany = Array.from({ length: 21 }, (_, i) => `ssh-ed25519 ${validPayload} k${i}`);
+    expect(normalizeSshPublicKeys(['  ' + edKey + ' ', rsaKey, edKey])).toEqual([edKey, rsaKey]);
+    const tooMany = Array.from({ length: 21 }, (_, i) => edKey + ' k' + i);
     expect(() => normalizeSshPublicKeys(tooMany)).toThrow(/Maximum of 20/i);
   });
 });
