@@ -92,6 +92,9 @@ function persistRevocations(cfg: DeckNexusConfig): void {
 }
 
 function kidForSecret(secret: string): string {
+  // Key-id fingerprint for rotation matching, not password storage; the
+  // secret itself is the HMAC key and never leaves the server.
+  // codeql[js/insufficient-password-hash]
   return crypto.createHash('sha256').update(secret).digest('hex').slice(0, 12);
 }
 

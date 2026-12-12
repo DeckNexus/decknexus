@@ -96,6 +96,8 @@ export async function notify(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const secret = (env?.DECKNEXUS_WEBHOOK_SECRET || secretFromCfg || '').trim();
   if (secret) {
+    // Webhook HMAC signature over the JSON body, not password storage.
+    // codeql[js/insufficient-password-hash]
     const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
     headers['x-decknexus-signature'] = `sha256=${sig}`;
   }
