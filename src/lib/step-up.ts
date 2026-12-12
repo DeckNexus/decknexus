@@ -23,6 +23,14 @@ export async function requireStepUp(
 ): Promise<NextResponse | null> {
   if (hasFreshAuth(user, cfg)) return null;
   const ip = extractClientIp(req, cfg.trustedProxies);
+  // False positive (js/user-controlled-bypass): the flagged "sensitive
+  // actions" are the password verifications below, and the user-controlled
+  // condition is merely the presence of a password to verify. Presence
+  // alone never grants: the only grant paths are fresh auth_time (above)
+  // or a successful verifyStoredPassword/LDAP authenticate (rate-limited);
+  // absent password falls through to 403 step_up_required, wrong password
+  // to 401. Covered by step-up tests (absent/wrong/correct).
+  // codeql[js/user-controlled-bypass]
   if (bodyPassword) {
     const limitKey = `stepup:${ip}:${user.username.toLowerCase()}`;
     const res = credentialMutationLimiter.reserve(limitKey);

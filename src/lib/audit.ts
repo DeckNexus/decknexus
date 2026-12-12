@@ -35,6 +35,29 @@ export interface AuditInput {
 }
 
 const MAX_RING = 1000;
+
+/**
+ * Strip control characters (incl. CR/LF) and cap length on every string
+ * that lands in the audit record, so user-influenced fields (actor, target,
+ * detail values) cannot forge additional log lines or bloat the file. The
+ * record is additionally JSON-encoded as a single line at write time.
+ */
+function sanitizeAuditValue(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control chars is the point
+    return value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 512);
+  }
+  if (Array.isArray(value)) return depth > 4 ? [] : value.slice(0, 32).map((v) => sanitizeAuditValue(v, depth + 1));
+  if (value && typeof value === 'object') {
+    if (depth > 4) return {};
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .slice(0, 32)
+        .map(([k, v]) => [sanitizeAuditValue(k) as string, sanitizeAuditValue(v, depth + 1)]),
+    );
+  }
+  return value;
+}
 const ring: AuditEvent[] = [];
 let appendChain: Promise<unknown> = Promise.resolve();
 
@@ -50,13 +73,13 @@ export function auditLogPath(cfg: DeckNexusConfig = loadConfig()): string {
 export function audit(input: AuditInput, cfg?: DeckNexusConfig): AuditEvent {
   const event: AuditEvent = {
     ts: new Date().toISOString(),
-    actor: input.actor,
-    action: input.action,
-    ...(input.target ? { target: input.target } : {}),
-    ...(input.sourceIp ? { sourceIp: input.sourceIp } : {}),
-    ...(input.requestId ? { requestId: input.requestId } : {}),
+    actor: sanitizeAuditValue(input.actor) as string,
+    action: sanitizeAuditValue(input.action) as string,
+    ...(input.target ? { target: sanitizeAuditValue(input.target) as string } : {}),
+    ...(input.sourceIp ? { sourceIp: sanitizeAuditValue(input.sourceIp) as string } : {}),
+    ...(input.requestId ? { requestId: sanitizeAuditValue(input.requestId) as string } : {}),
     outcome: input.outcome ?? 'success',
-    ...(input.detail ? { detail: redactValue(input.detail) as Record<string, unknown> } : {}),
+    ...(input.detail ? { detail: sanitizeAuditValue(redactValue(input.detail)) as Record<string, unknown> } : {}),
   };
   ring.push(event);
   if (ring.length > MAX_RING) ring.splice(0, ring.length - MAX_RING);
@@ -74,6 +97,11 @@ export function audit(input: AuditInput, cfg?: DeckNexusConfig): AuditEvent {
     appendChain = appendChain
       .then(async () => {
         await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o750 });
+        // Path is operator configuration only (cfg.auditLogPath, resolved
+        // absolute in config.ts); content is the sanitized, JSON-encoded
+        // single-line audit record above. Recording who did what is the
+        // purpose of this file.
+        // codeql[js/http-to-file-access]
         await fs.appendFile(target, JSON.stringify(event) + '\n', { mode: 0o640 });
       })
       .catch((err) => {
