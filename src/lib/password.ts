@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
  * a warning at the call site.
  */
 
-const SCRYPT_N = 16384; // OWASP minimum; raise via re-hash on login if desired
+const SCRYPT_N = 131072; // OWASP scrypt recommendation (N=2^17, r=8, p=1)
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LEN = 64;
@@ -23,7 +23,7 @@ export function hashPassword(plaintext: string): string {
     N: SCRYPT_N,
     r: SCRYPT_R,
     p: SCRYPT_P,
-    maxmem: 128 * 1024 * 1024,
+    maxmem: 256 * 1024 * 1024,
   });
   return ['scrypt', SCRYPT_N, SCRYPT_R, SCRYPT_P, salt.toString('base64'), hash.toString('base64')].join('$');
 }
@@ -55,7 +55,16 @@ export function verifyStoredPassword(candidate: string, stored: string): VerifyR
   const N = Number.parseInt(nRaw, 10);
   const r = Number.parseInt(rRaw, 10);
   const p = Number.parseInt(pRaw, 10);
-  if (![N, r, p].every((v) => Number.isFinite(v) && v > 0) || N > 1_048_576) {
+  // Params come from the stored string (operator-controlled); bound them so a
+  // corrupt/hostile stored value cannot force unbounded KDF work. Older
+  // hashes (e.g. N=16384) still verify: params are read from the string.
+  if (
+    ![N, r, p].every((v) => Number.isFinite(v) && v > 0) ||
+    N > 1_048_576 ||
+    (N & (N - 1)) !== 0 ||
+    r > 32 ||
+    p > 16
+  ) {
     return { ok: false, legacyPlaintext: false };
   }
   try {
@@ -83,7 +92,7 @@ export function dummyPasswordVerify(candidate: string): void {
       N: SCRYPT_N,
       r: SCRYPT_R,
       p: SCRYPT_P,
-      maxmem: 128 * 1024 * 1024,
+      maxmem: 256 * 1024 * 1024,
     });
   } catch {
     // ignore
