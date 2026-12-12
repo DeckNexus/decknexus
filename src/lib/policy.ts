@@ -334,6 +334,9 @@ async function snapshotCurrentPolicy(cfg: DeckNexusConfig, currentRaw: string): 
   if (!currentRaw.trim()) return;
   await fs.mkdir(cfg.policySnapshotDir, { recursive: true, mode: 0o750 });
   const name = `policy-${new Date().toISOString().replace(/[:.]/g, '-')}.hujson`;
+  // Snapshot dir is operator configuration only (cfg.policySnapshotDir,
+  // resolved absolute in config.ts); name is a generated timestamp.
+  // codeql[js/http-to-file-access]
   await fs.writeFile(path.join(cfg.policySnapshotDir, name), currentRaw, { mode: 0o640, flag: 'wx' });
   const entries = (await fs.readdir(cfg.policySnapshotDir)).filter((e) => e.startsWith('policy-')).sort();
   for (const stale of entries.slice(0, Math.max(0, entries.length - 20))) {

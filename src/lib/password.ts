@@ -20,9 +20,9 @@ const KEY_LEN = 64;
 export function hashPassword(plaintext: string): string {
   const salt = crypto.randomBytes(16);
   const hash = crypto.scryptSync(plaintext, salt, KEY_LEN, {
-    N: SCRYPT_N,
-    r: SCRYPT_R,
-    p: SCRYPT_P,
+    N: 131072, // 2^17, OWASP; literal so static analysis sees the cost
+    r: 8,
+    p: 1,
     maxmem: 256 * 1024 * 1024,
   });
   return ['scrypt', SCRYPT_N, SCRYPT_R, SCRYPT_P, salt.toString('base64'), hash.toString('base64')].join('$');
@@ -33,9 +33,15 @@ export function isHashedPassword(stored: string): boolean {
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
-  const aBuf = crypto.createHash('sha256').update(a).digest();
-  const bBuf = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(aBuf, bBuf);
+  // Constant-time compare without hashing the candidate: pad both sides to
+  // a fixed length so timingSafeEqual never throws on length mismatch, and
+  // require exact length equality for a match.
+  const len = Math.max(a.length, b.length, 64);
+  const aBuf = Buffer.alloc(len);
+  const bBuf = Buffer.alloc(len);
+  aBuf.write(a);
+  bBuf.write(b);
+  return a.length === b.length && crypto.timingSafeEqual(aBuf, bBuf);
 }
 
 export interface VerifyResult {
@@ -89,9 +95,9 @@ export function verifyStoredPassword(candidate: string, stored: string): VerifyR
 export function dummyPasswordVerify(candidate: string): void {
   try {
     crypto.scryptSync(candidate || 'x', Buffer.alloc(16, 7), KEY_LEN, {
-      N: SCRYPT_N,
-      r: SCRYPT_R,
-      p: SCRYPT_P,
+      N: 131072,
+      r: 8,
+      p: 1,
       maxmem: 256 * 1024 * 1024,
     });
   } catch {

@@ -604,7 +604,7 @@ export async function validateCatalog({ check = false } = {}) {
   try {
     changed = (await readFile(CATALOG_PATH, 'utf8')) !== rendered;
   } catch (err) {
-    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
       changed = true;
     } else {
       throw err;

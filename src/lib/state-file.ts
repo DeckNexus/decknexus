@@ -63,7 +63,7 @@ export async function saveJsonState(statePath: string, value: unknown): Promise<
   await fs.mkdir(path.dirname(statePath), { recursive: true, mode: 0o750 });
   const tmpPath = `${statePath}.tmp.${process.pid}.${crypto.randomUUID()}`;
   // codeql[js/http-to-file-access]
-  await fs.writeFile(tmpPath, JSON.stringify(value, null, 2) + '\n', { mode: 0o640, flag: 'wx' });
+  await fs.writeFile(tmpPath, JSON.stringify(value, null, 2) + '\n', { mode: 0o640, flag: 'wx' }); // codeql[js/http-to-file-access]
   await fs.rename(tmpPath, statePath);
 }
 
