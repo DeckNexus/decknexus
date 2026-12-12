@@ -37,7 +37,7 @@ import { existsSync } from 'node:fs';
  * (templates/plugin-template/plugin.json) is validated for shape too,
  * but it is NOT included in catalog.json.
  */
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -598,16 +598,25 @@ export async function validateCatalog({ check = false } = {}) {
     plugins: sorted,
   };
   const rendered = `${JSON.stringify(catalog, null, 2)}\n`;
+  // Read directly and treat ENOENT as "changed": no exists-then-read
+  // check-then-use window.
   let changed = false;
-  if (existsSync(CATALOG_PATH)) {
+  try {
     changed = (await readFile(CATALOG_PATH, 'utf8')) !== rendered;
-  } else {
-    changed = true;
+  } catch (err) {
+    if (err && typeof err === 'object' && err.code === 'ENOENT') {
+      changed = true;
+    } else {
+      throw err;
+    }
   }
   if (!check) {
     // Plain run: regenerate catalog.json and succeed (a local run fixes
     // the drift). CI uses --check, which fails instead of writing.
-    await writeFile(CATALOG_PATH, rendered);
+    // Atomic: fresh temp file in the same directory + rename.
+    const tmpPath = `${CATALOG_PATH}.tmp.${process.pid}`;
+    await writeFile(tmpPath, rendered, { flag: 'wx' });
+    await rename(tmpPath, CATALOG_PATH);
     return { ok: true, errors: [], count: manifests.length };
   }
   if (changed) {

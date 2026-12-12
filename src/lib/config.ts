@@ -231,13 +231,20 @@ function readSecret(env: Env, key: string): string {
   const filePath = pick(env, `${key}_FILE`);
   if (filePath && filePath.trim()) {
     const trimmed = filePath.trim();
+    let fd: number | undefined;
     try {
-      secretFileMtimes.set(trimmed, fs.statSync(trimmed).mtimeMs);
-      return fs.readFileSync(trimmed, 'utf8').trim();
+      // Open first, then fstat+read through the same descriptor: the mtime
+      // we record and the bytes we read are guaranteed to be the same file
+      // (no stat-then-read TOCTOU window).
+      fd = fs.openSync(trimmed, 'r');
+      secretFileMtimes.set(trimmed, fs.fstatSync(fd).mtimeMs);
+      return fs.readFileSync(fd, 'utf8').trim();
     } catch (err) {
       throw new ConfigError(
         `Cannot read secret file for ${key} (${trimmed}): ${err instanceof Error ? err.message : String(err)}`,
       );
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
     }
   }
   return '';
@@ -392,11 +399,15 @@ function parseConfig(env: Env): DeckNexusConfig {
     sessionTtlSeconds,
   );
 
-  const groupRulesPath = (pick(env, 'DECKNEXUS_GROUP_RULES_PATH') || '/var/lib/decknexus/group-rules.json').trim();
-  const stateDir = (pick(env, 'DECKNEXUS_STATE_DIR') || path.dirname(groupRulesPath)).trim();
-  const deviceStatePath = (
-    pick(env, 'DECKNEXUS_DEVICE_STATE_PATH') || path.join(stateDir, 'device-quarantine.json')
-  ).trim();
+  // Operator-configured file paths are normalized to absolute paths here;
+  // request data never influences them (see state-file.ts/audit.ts).
+  const groupRulesPath = path.resolve(
+    (pick(env, 'DECKNEXUS_GROUP_RULES_PATH') || '/var/lib/decknexus/group-rules.json').trim(),
+  );
+  const stateDir = path.resolve((pick(env, 'DECKNEXUS_STATE_DIR') || path.dirname(groupRulesPath)).trim());
+  const deviceStatePath = path.resolve(
+    (pick(env, 'DECKNEXUS_DEVICE_STATE_PATH') || path.join(stateDir, 'device-quarantine.json')).trim(),
+  );
   const trustedProxies = (pick(env, 'DECKNEXUS_TRUSTED_PROXIES') || '')
     .split(',')
     .map((s) => s.trim())
@@ -485,9 +496,11 @@ function parseConfig(env: Env): DeckNexusConfig {
     maxDevicesPerUser: parseIntStrict(env, 'DECKNEXUS_MAX_DEVICES_PER_USER', 10, 1, 500),
     groupRulesPath,
     deviceStatePath,
-    headscalePolicyPath: (pick(env, 'DECKNEXUS_HEADSCALE_POLICY_PATH') || '/var/lib/decknexus/acl.hujson').trim(),
+    headscalePolicyPath: path.resolve(
+      (pick(env, 'DECKNEXUS_HEADSCALE_POLICY_PATH') || '/var/lib/decknexus/acl.hujson').trim(),
+    ),
     stateDir,
-    auditLogPath: (pick(env, 'DECKNEXUS_AUDIT_LOG_PATH') || path.join(stateDir, 'audit.log')).trim(),
+    auditLogPath: path.resolve((pick(env, 'DECKNEXUS_AUDIT_LOG_PATH') || path.join(stateDir, 'audit.log')).trim()),
     revocationStatePath: path.join(stateDir, 'session-revocations.json'),
     policyDirtyPath: path.join(stateDir, 'policy-dirty.json'),
     policySnapshotDir: path.join(stateDir, 'policy-snapshots'),
@@ -503,7 +516,9 @@ function parseConfig(env: Env): DeckNexusConfig {
     dnsSearchDomains,
     webhookUrl: webhookUrlRaw,
     webhookSecret: readSecret(env, 'DECKNEXUS_WEBHOOK_SECRET'),
-    tokenStatePath: (pick(env, 'DECKNEXUS_TOKEN_STATE_PATH') || path.join(stateDir, 'auth-tokens.json')).trim(),
+    tokenStatePath: path.resolve(
+      (pick(env, 'DECKNEXUS_TOKEN_STATE_PATH') || path.join(stateDir, 'auth-tokens.json')).trim(),
+    ),
     inviteTtlHours: parseIntStrict(env, 'DECKNEXUS_INVITE_TTL_HOURS', 72, 1, 24 * 30),
     passwordResetTtlMinutes: parseIntStrict(env, 'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES', 60, 5, 24 * 60),
   };
