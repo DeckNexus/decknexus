@@ -71,8 +71,14 @@ export async function upsertQuarantineRecord(
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<Record<string, QuarantineRecord>> {
   return withDeviceStateLock(async () => {
-    const records = await loadQuarantineMap(cfg);
-    records[record.nodeId] = QuarantineRecordSchema.parse(record);
+    const parsed = QuarantineRecordSchema.parse(record);
+    // nodeId is schema-constrained to ^\d+$ (so '__proto__'/'constructor'
+    // can never be a key); assert again at the write site and go through a
+    // Map so the property name is never a raw user-controlled write.
+    if (!/^\d+$/.test(parsed.nodeId)) throw new Error(`Invalid quarantine nodeId: ${parsed.nodeId}`);
+    const byId = new Map(Object.entries(await loadQuarantineMap(cfg)));
+    byId.set(parsed.nodeId, parsed);
+    const records = Object.fromEntries(byId) as Record<string, QuarantineRecord>;
     await saveQuarantineMap(records, cfg);
     return records;
   });
@@ -83,12 +89,13 @@ export async function removeQuarantineRecord(
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<Record<string, QuarantineRecord>> {
   return withDeviceStateLock(async () => {
-    const records = await loadQuarantineMap(cfg);
-    if (nodeId in records) {
-      delete records[nodeId];
+    const byId = new Map(Object.entries(await loadQuarantineMap(cfg)));
+    if (/^\d+$/.test(nodeId) && byId.delete(nodeId)) {
+      const records = Object.fromEntries(byId) as Record<string, QuarantineRecord>;
       await saveQuarantineMap(records, cfg);
+      return records;
     }
-    return records;
+    return Object.fromEntries(byId) as Record<string, QuarantineRecord>;
   });
 }
 

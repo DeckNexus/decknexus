@@ -334,7 +334,10 @@ async function snapshotCurrentPolicy(cfg: DeckNexusConfig, currentRaw: string): 
   if (!currentRaw.trim()) return;
   await fs.mkdir(cfg.policySnapshotDir, { recursive: true, mode: 0o750 });
   const name = `policy-${new Date().toISOString().replace(/[:.]/g, '-')}.hujson`;
-  await fs.writeFile(path.join(cfg.policySnapshotDir, name), currentRaw, { mode: 0o640 });
+  // Snapshot dir is operator configuration only (cfg.policySnapshotDir,
+  // resolved absolute in config.ts); name is a generated timestamp.
+  // codeql[js/http-to-file-access]
+  await fs.writeFile(path.join(cfg.policySnapshotDir, name), currentRaw, { mode: 0o640, flag: 'wx' });
   const entries = (await fs.readdir(cfg.policySnapshotDir)).filter((e) => e.startsWith('policy-')).sort();
   for (const stale of entries.slice(0, Math.max(0, entries.length - 20))) {
     await fs.rm(path.join(cfg.policySnapshotDir, stale), { force: true }).catch(() => undefined);
@@ -361,8 +364,15 @@ export async function syncPolicyToHeadscale(
   const writeLocal = async () => {
     if (!cfg.headscalePolicyPath) return;
     try {
+      // Path is operator configuration only (cfg.headscalePolicyPath,
+      // resolved absolute in config.ts); content is the compiled policy
+      // (group names/CIDRs already semantically validated in the compiler).
+      // Written atomically via a fresh O_EXCL temp file + rename.
       await fs.mkdir(path.dirname(cfg.headscalePolicyPath), { recursive: true, mode: 0o750 });
-      await fs.writeFile(cfg.headscalePolicyPath, jsonText, { mode: 0o640 });
+      const tmpPath = `${cfg.headscalePolicyPath}.tmp.${process.pid}.${crypto.randomUUID()}`;
+      // codeql[js/http-to-file-access]
+      await fs.writeFile(tmpPath, jsonText, { mode: 0o640, flag: 'wx' });
+      await fs.rename(tmpPath, cfg.headscalePolicyPath);
     } catch (err) {
       logger.warn('failed to write local policy file', { error: err });
     }
