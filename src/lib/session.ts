@@ -113,7 +113,7 @@ export async function verifySessionToken(
         : typeof payload.iat === 'number'
           ? payload.iat * 1000
           : 0;
-    if (revokedBefore > 0 && tokenIatMs < revokedBefore) {
+    if (revokedBefore > 0 && tokenIatMs <= revokedBefore) {
       return null;
     }
 

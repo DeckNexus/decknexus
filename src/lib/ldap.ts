@@ -137,8 +137,15 @@ export class LdapDirectoryClient {
     const userClient = this.createClient();
     try {
       await userClient.bind(userDn, password);
-    } catch {
-      return null;
+    } catch (err: unknown) {
+      const code = (err as { code?: unknown; name?: unknown })?.code;
+      const name = (err as { name?: unknown })?.name;
+      // Only treat LDAP invalid credentials (code 49) as bad username/password.
+      // Network, DNS (ENOTFOUND), and TLS errors must propagate as 503 Directory unavailable.
+      if (code === 49 || name === 'InvalidCredentialsError') {
+        return null;
+      }
+      throw err;
     } finally {
       await userClient.unbind().catch(() => undefined);
     }

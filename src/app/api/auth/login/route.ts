@@ -80,7 +80,8 @@ export async function POST(req: Request) {
           authMode: 'ldap',
         };
       }
-    } catch {
+    } catch (err) {
+      console.error('[decknexus] LDAP auth error:', err);
       return NextResponse.json({ error: 'Directory authentication unavailable' }, { status: 503 });
     }
   }
