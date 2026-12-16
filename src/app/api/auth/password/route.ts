@@ -1,83 +1,64 @@
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
+import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
-import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
-import {
-  buildSessionCookieOptions,
-  getSessionUser,
-  revokeAllUserSessions,
-  signSessionToken,
-} from '@/lib/session';
+import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
+import { buildSessionCookieOptions, getSessionUser, revokeAllUserSessions, signSessionToken } from '@/lib/session';
 
-const PasswordChangeSchema = z.object({
-  currentPassword: z.string().min(1).max(256),
-  newPassword: z.string().min(12).max(256),
-});
+const PasswordChangeSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    newPassword: z.string().min(12).max(256),
+  })
+  .strict();
 
 export async function POST(req: Request) {
   const cfg = loadConfig();
   if (!cfg.allowPasswordChange) {
-    return NextResponse.json(
-      { error: 'Self-service password changes are disabled by administrator policy.' },
-      { status: 403 }
-    );
+    return jsonError('Self-service password changes are disabled by administrator policy.', 403);
   }
-
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  if (!user) return jsonError('Unauthorized', 401);
   if (user.authMode !== 'ldap') {
-    return NextResponse.json({ error: 'Password changes require LDAP authentication mode.' }, { status: 400 });
+    return jsonError('Password changes require LDAP authentication mode.', 400);
   }
+  const parsed = await parseJsonBody(req, PasswordChangeSchema, {
+    maxBytes: 4096,
+    invalidMessage: 'Current password and a new password of at least 12 characters are required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg.trustedProxies);
   const limitKey = `pw:${ip}:${user.username.toLowerCase()}`;
-  const limitCheck = credentialMutationLimiter.check(limitKey);
-  if (!limitCheck.allowed) {
-    return NextResponse.json(
-      { error: 'Too many credential update attempts. Please wait before trying again.' },
-      { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } }
-    );
-  }
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-
-  const parsed = PasswordChangeSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Current password and a new password of at least 12 characters are required.' },
-      { status: 400 }
+  const res = credentialMutationLimiter.reserve(limitKey);
+  if (!res.allowed) {
+    return jsonError(
+      'Too many credential update attempts. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(res.retryAfterSeconds) },
     );
   }
 
   try {
-    const ldap = new LdapDirectoryClient(cfg);
-    await ldap.changeUserPassword(user.username, parsed.data.currentPassword, parsed.data.newPassword);
+    await new LdapDirectoryClient(cfg).changeUserPassword(
+      user.username,
+      parsed.data.currentPassword,
+      parsed.data.newPassword,
+    );
     credentialMutationLimiter.reset(limitKey);
-    revokeAllUserSessions(user.username);
-    const freshToken = await signSessionToken(user, cfg);
-    const res = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+    revokeAllUserSessions(user.username, cfg);
+    auditFromRequest(req, ip, { actor: user.username, action: 'auth.password_change' }, cfg);
+    const freshToken = await signSessionToken(user, cfg, { authTime: Date.now() });
+    const response = jsonOk({ ok: true });
     const cookieOpts = buildSessionCookieOptions(cfg);
-    res.cookies.set(cookieOpts.name, freshToken, cookieOpts);
-    return res;
+    response.cookies.set(cookieOpts.name, freshToken, cookieOpts);
+    return response;
   } catch (err) {
-    credentialMutationLimiter.recordFailure(limitKey);
+    auditFromRequest(req, ip, { actor: user.username, action: 'auth.password_change', outcome: 'failure' }, cfg);
     const rawMsg = err instanceof Error ? err.message : '';
     const status = rawMsg.includes('verification failed') ? 401 : 400;
-    return NextResponse.json(
-      {
-        error: sanitizePublicError(err, 'Password update failed', {
-          allowSafeValidation: true,
-        }),
-      },
-      { status }
-    );
+    return errorResponse(err, 'Password update failed', { status, req, allowSafeValidation: true });
   }
 }

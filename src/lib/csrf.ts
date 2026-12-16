@@ -2,9 +2,7 @@ export interface CsrfConfigInput {
   publicUrl?: string;
 }
 
-export type CsrfCheckResult =
-  | { ok: true }
-  | { ok: false; status: number; error: string };
+export type CsrfCheckResult = { ok: true } | { ok: false; status: number; error: string };
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -43,10 +41,7 @@ export function getAllowedOrigins(cfg?: CsrfConfigInput): Set<string> {
  * Verifies same-origin guarantees and Content-Type for mutating API requests.
  * Keeps zero Node.js built-in imports so Next.js Edge Middleware can run it safely.
  */
-export function verifyCsrfOrigin(
-  req: Request,
-  cfg?: CsrfConfigInput
-): CsrfCheckResult {
+export function verifyCsrfOrigin(req: Request, cfg?: CsrfConfigInput): CsrfCheckResult {
   const method = req.method.toUpperCase();
   if (SAFE_METHODS.has(method)) {
     return { ok: true };
@@ -57,9 +52,7 @@ export function verifyCsrfOrigin(
     return { ok: false, status: 403, error: 'Cross-origin request blocked' };
   }
 
-  const reqOrigin =
-    getOriginFromHeader(req.headers.get('origin')) ||
-    getOriginFromHeader(req.headers.get('referer'));
+  const reqOrigin = getOriginFromHeader(req.headers.get('origin')) || getOriginFromHeader(req.headers.get('referer'));
   if (!reqOrigin) {
     return { ok: false, status: 403, error: 'Missing Origin header' };
   }

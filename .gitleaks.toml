@@ -1,0 +1,16 @@
+# Gitleaks configuration. Extends the default ruleset with one narrow
+# allowlist entry: the literal placeholder "mkey:..." in UI copy
+# (src/app/(portal)/decks/page.tsx) trips generic-api-key. Real mkey
+# registration tokens are longer and do not match this regex.
+title = "DeckNexus gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+[rules.allowlist]
+description = "mkey:... placeholder in UI copy, not a credential"
+regexTarget = "match"
+regexes = ['''mkey:\.\.\.''']
+paths = ['''src/app/\(portal\)/decks/page\.tsx''']

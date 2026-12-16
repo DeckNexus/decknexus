@@ -1,7 +1,15 @@
 [Unit]
 Description=DeckNexus Headscale Portal (Next.js Standalone)
+Documentation=https://github.com/DeckNexus/decknexus
 After=network-online.target headscale.service slapd.service
-Wants=network-online.target
+# Wants (not Requires): DeckNexus still starts if Headscale/LDAP are down
+# and reports degraded readiness. Remove slapd.service here for
+# standalone-auth deployments without a local directory.
+Wants=network-online.target headscale.service slapd.service
+# Crash-loop visibility: give up after 5 starts in 5 minutes instead of
+# restarting forever invisibly (check `systemctl status decknexus`).
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -10,9 +18,18 @@ Group=decknexus
 UMask=0077
 WorkingDirectory=/opt/decknexus
 EnvironmentFile=/etc/axonwall/decknexus/decknexus.env
+SyslogIdentifier=decknexus
+# Creates /var/lib/decknexus owned by decknexus:decknexus if missing.
+StateDirectory=decknexus
+StateDirectoryMode=0700
+# Fail fast with a clear journal message if the bundle or the required
+# session secret is missing, instead of crash-looping inside Next.js.
+ExecStartPre=/usr/bin/node --check /opt/decknexus/server.js
+ExecStartPre=/usr/bin/node -e "if(!process.env.DECKNEXUS_SESSION_SECRET&&!process.env.DECKNEXUS_SESSION_SECRET_FILE){console.error('decknexus: DECKNEXUS_SESSION_SECRET or DECKNEXUS_SESSION_SECRET_FILE must be set');process.exit(1)}"
 ExecStart=/usr/bin/node /opt/decknexus/server.js
 Restart=always
 RestartSec=3
+MemoryMax=1G
 
 # Hardened sandboxing
 NoNewPrivileges=true
@@ -22,9 +39,13 @@ ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
 PrivateTmp=yes
 PrivateDevices=yes
 RestrictSUIDSGID=true
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LockPersonality=true
 ReadWritePaths=/var/lib/decknexus
 

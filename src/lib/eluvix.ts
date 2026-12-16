@@ -1,4 +1,5 @@
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
+import { TtlCache, upstreamJson } from './http';
 
 export interface EluvixKeyRecord {
   id: string;
@@ -25,50 +26,40 @@ export function eluvixUserIdFor(username: string): string {
   return `ldap:${username.trim().toLowerCase()}`;
 }
 
+const gatewayProbeCache = new TtlCache<EluvixGatewayStatus>(30_000);
+
 export class EluvixAdminClient {
   private readonly baseUrl: string;
   private readonly adminKey: string;
   private readonly defaultDailySpendUsd: number;
+  private readonly timeoutMs: number;
 
   constructor(cfg: DeckNexusConfig = loadConfig()) {
     this.baseUrl = cfg.eluvixApiUrl;
     this.adminKey = cfg.eluvixAdminKey;
     this.defaultDailySpendUsd = cfg.defaultDailySpendUsd;
+    this.timeoutMs = cfg.upstreamTimeoutMs;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!this.adminKey) {
       throw new Error('Eluvix admin key is not configured (DECKNEXUS_ELUVIX_ADMIN_KEY)');
     }
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${this.adminKey}`,
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-      cache: 'no-store',
+    return upstreamJson<T>({
+      service: 'Eluvix',
+      baseUrl: this.baseUrl,
+      path,
+      init,
+      authHeader: `Bearer ${this.adminKey}`,
+      timeoutMs: this.timeoutMs,
     });
-    const text = await res.text();
-    let parsed: unknown = {};
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = { raw: text };
-      }
-    }
-    if (!res.ok) {
-      const msg =
-        typeof parsed === 'object' && parsed && 'error' in parsed
-          ? JSON.stringify((parsed as { error: unknown }).error)
-          : text || `Eluvix HTTP ${res.status}`;
-      throw new Error(`Eluvix API error (${res.status}): ${msg}`);
-    }
-    return parsed as T;
   }
 
   async listKeysForUser(username: string): Promise<EluvixKeyRecord[]> {
+    return this.listKeysForUserUncached(username);
+  }
+
+  private async listKeysForUserUncached(username: string): Promise<EluvixKeyRecord[]> {
     const targetUserId = eluvixUserIdFor(username);
     const data = await this.request<{ data?: Array<Record<string, unknown>> }>('/api/v1/keys');
     return (data.data || [])
@@ -118,15 +109,29 @@ export class EluvixAdminClient {
   async rotateUserKey(username: string): Promise<EluvixKeyRecord> {
     const existing = await this.listKeysForUser(username);
     const minted = await this.mintUserKey(username);
+    const failures: string[] = [];
     for (const old of existing) {
       if (old.id && old.id !== minted.id) {
-        await this.revokeKey(old.id).catch(() => undefined);
+        try {
+          await this.revokeKey(old.id);
+        } catch {
+          failures.push(old.id);
+        }
       }
+    }
+    if (failures.length > 0) {
+      throw new Error(
+        `Eluvix key rotated but revoking ${failures.length} old key(s) failed; old keys may still be valid`,
+      );
     }
     return minted;
   }
 
   async probeGateway(tier = 'auto'): Promise<EluvixGatewayStatus> {
+    return gatewayProbeCache.get(() => this.probeGatewayUncached(tier));
+  }
+
+  private async probeGatewayUncached(tier = 'auto'): Promise<EluvixGatewayStatus> {
     try {
       const modelsData = await this.request<{ data?: unknown[] }>('/api/v1/models');
       const explain = await this.request<Record<string, unknown>>('/api/v1/route-explain', {

@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { loadConfig, type DeckNexusConfig } from './config';
+import { type DeckNexusConfig, loadConfig } from './config';
 import { EluvixAdminClient, type EluvixKeyRecord } from './eluvix';
 import type { SessionUser } from './session';
 import { WatchTalkAdminClient, type WatchTalkPairingCreated } from './watchtalk';
@@ -30,7 +30,7 @@ export async function provisionWatchPairingForUser(
     cfg?: DeckNexusConfig;
     eluvixClient?: EluvixAdminClient;
     watchtalkClient?: WatchTalkAdminClient;
-  } = {}
+  } = {},
 ): Promise<ProvisionedWatchPairing> {
   const cfg = opts.cfg ?? loadConfig();
   const watchtalk = opts.watchtalkClient ?? new WatchTalkAdminClient(cfg);
@@ -79,9 +79,7 @@ export async function provisionWatchPairingForUser(
     gatewayHost,
     tailnetWsUrl: cfg.watchtalkTailnetWsUrl,
     wanWsUrl: cfg.watchtalkWanWsUrl,
-    ...(mintedKey
-      ? { eluvixKeyMinted: { id: mintedKey.id, keyPrefix: mintedKey.key.slice(0, 10) } }
-      : {}),
+    ...(mintedKey ? { eluvixKeyMinted: { id: mintedKey.id, keyPrefix: mintedKey.key.slice(0, 10) } } : {}),
     qrDataUrl,
   };
 }

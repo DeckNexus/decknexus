@@ -1,0 +1,53 @@
+# Example: DeckNexus + Headscale together.
+#   cp compose.example.yml compose.yml   # then edit secrets/URLs
+#   docker compose up -d --build
+# Headscale needs its own config (server_url, prefixes, DNS) — see
+# https://headscale.net/stable/ref/configuration/ and mount it over
+# /etc/headscale/config.yaml. Create a Headscale API key with:
+#   docker compose exec headscale headscale apikeys create --expiration 365d
+# and put it in DECKNEXUS_HEADSCALE_API_KEY below. This example uses
+# standalone auth; switch DECKNEXUS_AUTH_MODE=ldap and fill the LDAP vars
+# (see .env.example) for directory auth. Put a TLS reverse proxy in front
+# of both services for anything beyond localhost evaluation.
+
+services:
+  headscale:
+    image: headscale/headscale:0.29.8
+    command: serve
+    restart: unless-stopped
+    ports:
+      - '8080:8080'
+    volumes:
+      - headscale-data:/var/lib/headscale
+      # - ./headscale-config.yaml:/etc/headscale/config.yaml:ro
+    healthcheck:
+      test: ['CMD', 'headscale', 'health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  decknexus:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      headscale:
+        condition: service_healthy
+    ports:
+      - '3100:3100'
+    environment:
+      DECKNEXUS_PUBLIC_URL: http://localhost:3100
+      DECKNEXUS_AUTH_MODE: standalone
+      DECKNEXUS_STANDALONE_ADMIN_USER: admin
+      # Change both of these. Prefer *_FILE secrets / compose secrets in
+      # production instead of inline values.
+      DECKNEXUS_STANDALONE_ADMIN_PASSWORD: change-me
+      DECKNEXUS_SESSION_SECRET: change-me-to-a-long-random-string
+      DECKNEXUS_HEADSCALE_PUBLIC_URL: http://localhost:8080
+      DECKNEXUS_HEADSCALE_API_URL: http://headscale:8080
+      DECKNEXUS_HEADSCALE_API_KEY: change-me
+    volumes:
+      - decknexus-state:/var/lib/decknexus
+
+volumes:
+  headscale-data:
+  decknexus-state:

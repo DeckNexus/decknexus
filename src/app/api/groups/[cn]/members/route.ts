@@ -1,53 +1,89 @@
-import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
+import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
-import { loadGroupAccessRules, syncPolicyToHeadscale } from '@/lib/policy';
-import { sanitizePublicError } from '@/lib/security';
+import { syncAfterMutation } from '@/lib/policy-response';
+import { extractClientIp, mutationLimiter } from '@/lib/security';
 import { getSessionUser, invalidateLdapProfileCache } from '@/lib/session';
+import { requireStepUp } from '@/lib/step-up';
 
-const MemberSchema = z.object({
-  username: z.string().trim().min(1).max(63),
-});
+const MemberSchema = z
+  .object({
+    username: z.string().trim().min(1).max(63),
+    currentPassword: z.string().min(1).max(256).optional(),
+    force: z.boolean().optional().default(false),
+  })
+  .strict();
 
-async function handleMemberMutation(
-  req: Request,
-  cn: string,
-  action: 'add' | 'delete'
-) {
+async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'delete') {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!user.isAdmin) {
-    return NextResponse.json({ error: 'Only administrators can modify group membership' }, { status: 403 });
-  }
-  if (cfg.authMode !== 'ldap') {
-    return NextResponse.json({ error: 'Membership management requires LDAP mode' }, { status: 400 });
-  }
+  if (!user) return jsonError('Unauthorized', 401);
+  if (cfg.authMode !== 'ldap') return jsonError('Membership management requires LDAP mode', 400);
+  const parsed = await parseJsonBody(req, MemberSchema, {
+    maxBytes: 4096,
+    invalidMessage: 'Valid username is required',
+  });
+  if (!parsed.ok) return parsed.response;
+  const ip = extractClientIp(req, cfg.trustedProxies);
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  // Admins manage any group; delegated creators manage groups they belong
+  // to (scoped member management, §4.6) but never admin groups.
+  const ldap = new LdapDirectoryClient(cfg);
+  let authorized = user.isAdmin;
+  if (!authorized && cfg.groupCreationPolicy === 'delegated' && !cfg.adminGroups.includes(cn.toLowerCase())) {
+    const groups = await ldap.listGroups().catch(() => []);
+    const group = groups.find((g) => g.cn.toLowerCase() === cn.toLowerCase());
+    authorized = Boolean(group?.members.some((m) => m.toLowerCase() === user.username.toLowerCase()));
   }
-  const parsed = MemberSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Valid username is required' }, { status: 400 });
-  }
+  if (!authorized) return jsonError('Only administrators can modify group membership', 403);
 
-  try {
-    const ldap = new LdapDirectoryClient(cfg);
-    await ldap.setGroupMember(cn, parsed.data.username, action);
-    invalidateLdapProfileCache(parsed.data.username);
-    const [groups, rules] = await Promise.all([ldap.listGroups(), loadGroupAccessRules(cfg)]);
-    await syncPolicyToHeadscale(groups, rules, cfg).catch(() => undefined);
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json(
-      { error: sanitizePublicError(err, 'Membership update failed', { allowSafeValidation: true }) },
-      { status: 400 }
+  if (action === 'delete' && cfg.adminGroups.includes(cn.toLowerCase())) {
+    const stepUp = await requireStepUp(req, user, cfg, 'group.member_remove_admin', parsed.data.currentPassword);
+    if (stepUp) return stepUp;
+  }
+  const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
+  if (!mut.allowed) {
+    return jsonError(
+      'Too many requests. Please wait before trying again.',
+      429,
+      {},
+      { 'Retry-After': String(mut.retryAfterSeconds) },
     );
+  }
+
+  try {
+    await ldap.setGroupMember(cn, parsed.data.username, action, { actorUsername: user.username });
+    invalidateLdapProfileCache(parsed.data.username);
+    auditFromRequest(
+      req,
+      ip,
+      {
+        actor: user.username,
+        action: action === 'add' ? 'group.member_add' : 'group.member_remove',
+        target: cn,
+        detail: { member: parsed.data.username },
+      },
+      cfg,
+    );
+    const sync = await syncAfterMutation(cfg, user.username, { force: parsed.data.force });
+    if (sync.errorResponse) return sync.errorResponse;
+    return jsonOk({ ok: true, policySync: sync.policySync, warnings: sync.warnings });
+  } catch (err) {
+    auditFromRequest(
+      req,
+      ip,
+      {
+        actor: user.username,
+        action: action === 'add' ? 'group.member_add' : 'group.member_remove',
+        target: cn,
+        outcome: 'failure',
+        detail: { member: parsed.data.username },
+      },
+      cfg,
+    );
+    return errorResponse(err, 'Membership update failed', { status: 400, req, allowSafeValidation: true });
   }
 }
 

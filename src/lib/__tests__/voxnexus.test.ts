@@ -18,7 +18,7 @@ describe('WatchTalk & Eluvix integration in DeckNexus', () => {
   it('includes watchtalk and eluvix tagOwners in compiled Headscale ACL policy', () => {
     const policy = compileHeadscaleAclPolicy(
       [{ cn: 'decknexus-admins', dn: 'cn=decknexus-admins', members: ['alice'] }],
-      []
+      [],
     );
     expect(policy.tagOwners['tag:watchtalk-server']).toEqual(['group:decknexus-admins']);
     expect(policy.tagOwners['tag:eluvix-gateway']).toEqual(['group:decknexus-admins']);
@@ -44,7 +44,7 @@ describe('WatchTalk & Eluvix integration in DeckNexus', () => {
             role: 'operator',
             scopes: ['chat', 'audio'],
           }),
-          { status: 201 }
+          { status: 201 },
         );
       }
       if (url.endsWith('/api/admin/pairings') && init?.method === 'POST') {
@@ -62,7 +62,7 @@ describe('WatchTalk & Eluvix integration in DeckNexus', () => {
             expires_at: '2026-12-08T05:00:00Z',
             ttl_seconds: 300,
           }),
-          { status: 201 }
+          { status: 201 },
         );
       }
       return new Response('not found', { status: 404 });
@@ -95,7 +95,7 @@ describe('WatchTalk & Eluvix integration in DeckNexus', () => {
           cfg,
           eluvixClient: new EluvixAdminClient(cfg),
           watchtalkClient: new WatchTalkAdminClient(cfg),
-        }
+        },
       );
 
       expect(res.pairing.code).toBe('K7M-9P4');

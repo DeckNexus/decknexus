@@ -1,0 +1,58 @@
+name: Verify (reusable)
+
+# Shared verification used by CI and Release so the two never drift.
+on:
+  workflow_call:
+    inputs:
+      smoke:
+        description: Also build the standalone bundle and run the smoke test
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # pnpm version comes from package.json "packageManager".
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint & format check (Biome)
+        run: pnpm lint
+
+      - name: Typecheck (app + tools)
+        run: |
+          pnpm typecheck
+          pnpm typecheck:tools
+
+      - name: Tests & plugin catalog
+        run: |
+          pnpm test
+          pnpm test:plugin
+
+      - name: Dependency audit (production, high+)
+        run: pnpm audit --prod --audit-level high
+
+      - name: Build Next.js standalone bundle
+        if: inputs.smoke
+        run: pnpm build
+
+      - name: Smoke test standalone bundle
+        if: inputs.smoke
+        run: pnpm smoke
