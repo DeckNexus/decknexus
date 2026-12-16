@@ -5,7 +5,6 @@
 > **Deck** = your terminal / device. **Nexus** = simultaneous, group-scoped access across all your private networks behind Axonwall firewalls.
 
 - **Project Site:** https://decknexus.axonwall.com
-- **Live Portal (Axonwall Fleet):** https://portal.axonwall.com
 - **Axonwall Custom Plugin:** `plugins/decknexus/` (validated via `catalog.json` + `catalog.schema.json`)
 
 ## Capabilities
