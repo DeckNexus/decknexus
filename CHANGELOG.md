@@ -5,6 +5,19 @@ All notable changes to DeckNexus are documented here. Format follows
 semver and must match `package.json`, the plugin manifest, and the
 catalog (enforced by `scripts/check-version.mjs` in the release workflow).
 
+
+## [0.3.0] - 2026-12-16
+
+- chore(release): add scripts/release-tagger.sh adapted for DeckNexus
+- style(app): switch DeckNexus app theme to OLED black and neon green
+- style(site): replace visuals with edgy OLED-black and neon-green Matrix cyberdeck art
+- style(site): switch decknexus.axonwall.com theme to OLED black and neon green
+- feat(site): add cyberpunk hero and stealth port-knock visuals
+- tidy
+- fix: propagate LDAP network/TLS errors as 503, log auth errors, and fix session revocation race
+- fix(security): justify HMAC/kid hash false positives for CodeQL
+- fix(security): remove sha256 password compare; suppress snapshot write; tools typecheck
+- test(security): CodeQL fix regressions
 ## [0.2.0] - 2026-12-11
 
 Improvements Plan I (`docs/IMPROVEMENTS_PLAN.md`), implemented in full:
