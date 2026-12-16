@@ -66,6 +66,20 @@
       font-family: ui-monospace, monospace; font-size: 0.84rem; overflow-x: auto;
     }
     .code pre { color: #bae6fd; }
+    .hero-visual {
+      margin-top: 40px; border-radius: 16px; overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 0 40px rgba(34, 211, 238, 0.14), 0 0 80px rgba(168, 85, 247, 0.1);
+    }
+    .hero-visual img, .showcase-img img { width: 100%; height: auto; display: block; }
+    .showcase {
+      margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 24px; align-items: center;
+      background: rgba(12,18,34,0.88); border: 1px solid var(--border); border-radius: 16px; padding: 24px;
+    }
+    .showcase-img { border-radius: 12px; overflow: hidden; border: 1px solid rgba(168,85,247,0.3); }
+    .showcase-copy h2 { font-family: ui-monospace, monospace; font-size: 1.2rem; color: var(--cyan); margin-bottom: 10px; }
+    .showcase-copy p { font-size: 0.92rem; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -91,6 +105,9 @@
       <div class="cta">
         <a class="btn btn-primary" href="https://github.com/DeckNexus/decknexus">View on GitHub</a>
         <a class="btn btn-secondary" href="#quickstart">Deploy on portal.example.com</a>
+      </div>
+      <div class="hero-visual">
+        <img src="images/hero-nexus.jpg" alt="DeckNexus holographic mesh network cyberdeck command center" />
       </div>
     </section>
 
@@ -118,6 +135,19 @@
       <div class="card">
         <h3>06 / CUSTOM DOMAINS &amp; AXONWALL PLUGIN</h3>
         <p>Deploy at <code>portal.example.com</code> with automatic Caddy TLS or Cloudflare Origin CA, backed by a validated <code>catalog.json</code> and <code>plugins/decknexus/</code> manifest.</p>
+      </div>
+    </section>
+
+    <section class="showcase">
+      <div class="showcase-img">
+        <img src="images/stealth-knock.jpg" alt="DeckNexus zero-trust nftables port-knocking and cryptographic shield" />
+      </div>
+      <div class="showcase-copy">
+        <h2>STEALTH PORT-KNOCK &amp; ONE-TIME RESET</h2>
+        <p>
+          Hide WAN TCP/443 behind stateful <code>nftables</code> port-knocking so automated scanners see zero open ports,
+          and issue SHA-256 single-use password reset links directly from Axonwall&apos;s unified password policy engine.
+        </p>
       </div>
     </section>
 
