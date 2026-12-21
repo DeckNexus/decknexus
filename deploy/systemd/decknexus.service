@@ -15,6 +15,7 @@ StartLimitBurst=5
 Type=simple
 User=decknexus
 Group=decknexus
+SupplementaryGroups=axonwall-api
 UMask=0077
 WorkingDirectory=/opt/decknexus/apps/web
 EnvironmentFile=/etc/axonwall/decknexus/decknexus.env
@@ -27,6 +28,7 @@ StateDirectoryMode=0700
 ExecStartPre=/bin/sh -c "test -f /opt/decknexus/apps/web/server.js || { echo 'decknexus: /opt/decknexus/apps/web/server.js missing — run deploy/install-decknexus.sh (see deploy/INSTALL.md)' >&2; exit 1; }"
 ExecStartPre=/usr/bin/node --check /opt/decknexus/apps/web/server.js
 ExecStartPre=/usr/bin/node -e "if(!process.env.DECKNEXUS_SESSION_SECRET&&!process.env.DECKNEXUS_SESSION_SECRET_FILE){console.error('decknexus: DECKNEXUS_SESSION_SECRET or DECKNEXUS_SESSION_SECRET_FILE must be set');process.exit(1)}"
+ExecStartPre=/usr/bin/node -e "const fs=require('fs');for(const k of ['DECKNEXUS_SESSION_SECRET_FILE','DECKNEXUS_LDAP_BIND_PASSWORD_FILE','DECKNEXUS_HEADSCALE_API_KEY_FILE']){const p=process.env[k];if(p){try{fs.accessSync(p,fs.constants.R_OK)}catch(e){console.error('decknexus: unreadable secret '+k+' ('+p+'): '+e.message);process.exit(1)}}}"
 ExecStart=/usr/bin/node /opt/decknexus/apps/web/server.js
 Restart=always
 RestartSec=3

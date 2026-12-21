@@ -51,7 +51,8 @@ sudoedit /etc/axonwall/decknexus/decknexus.env   # fill in real values
 ```
 
 Prefer `*_FILE` secret variants (e.g. `DECKNEXUS_SESSION_SECRET_FILE`)
-pointing at 0600 files over inline secrets. On an Axonwall appliance the
+pointing at readable secret files (`0600 decknexus:decknexus`, or `0640 root:axonwall-api`
+when running with `SupplementaryGroups=axonwall-api`) over inline secrets. On an Axonwall appliance the
 plugin compiler generates this env file and expects three secret files —
 `headscale-api.key`, `ldap-bind.secret`, `session.secret` — in
 `/etc/axonwall/decknexus/`; see `plugins/decknexus/README.md`.
@@ -63,6 +64,7 @@ sudo cp /opt/decknexus/deploy/systemd/decknexus.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now decknexus
 curl -s http://127.0.0.1:3100/api/health
+curl -s http://127.0.0.1:3100/api/health/readiness
 ```
 
 Put a TLS reverse proxy (Caddy/nginx) in front of port 3100 and set
