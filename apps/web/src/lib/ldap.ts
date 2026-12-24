@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { Attribute, Change, Client } from 'ldapts';
 import { assertSecureLdapUrl, type DeckNexusConfig, loadConfig } from './config';
 import { logger } from './logger';
+import { recordUpstreamAttempt } from './metrics';
 import { screenNewPassword } from './password';
 import { withKeyedLock } from './state-file';
 
@@ -220,19 +221,50 @@ export class LdapDirectoryClient {
     }
   }
 
+  /**
+   * Upstream metrics for one LDAP operation (service="ldap" in the
+   * shared upstream counters/summary + dependency_up gauge). Expected
+   * credential failures pass countsAsError=false: they are auth
+   * outcomes, not directory health.
+   */
+  private async trackLdap<T>(
+    method: string,
+    fn: () => Promise<T>,
+    opts: { isExpectedFailure?: (err: unknown) => boolean } = {},
+  ): Promise<T> {
+    const started = Date.now();
+    try {
+      const result = await fn();
+      recordUpstreamAttempt({ service: 'ldap', method, latencyMs: Date.now() - started });
+      return result;
+    } catch (err) {
+      const expected = opts.isExpectedFailure?.(err) ?? false;
+      recordUpstreamAttempt({
+        service: 'ldap',
+        method,
+        latencyMs: Date.now() - started,
+        errorStatus: 'error',
+        countsAsError: !expected,
+      });
+      throw err;
+    }
+  }
+
   private async withServiceBind<T>(fn: (client: Client) => Promise<T>): Promise<T> {
     // Fail closed: no silent anonymous bind feeding policy compilation.
     if (!this.cfg.ldapBindDn || !this.cfg.ldapBindPassword) {
       throw new Error('LDAP service bind credentials are not configured');
     }
-    const client = this.createClient();
-    try {
-      await this.maybeStartTls(client);
-      await client.bind(this.cfg.ldapBindDn, this.cfg.ldapBindPassword);
-      return await fn(client);
-    } finally {
-      await client.unbind().catch(() => undefined);
-    }
+    return this.trackLdap('service_bind', async () => {
+      const client = this.createClient();
+      try {
+        await this.maybeStartTls(client);
+        await client.bind(this.cfg.ldapBindDn, this.cfg.ldapBindPassword);
+        return await fn(client);
+      } finally {
+        await client.unbind().catch(() => undefined);
+      }
+    });
   }
 
   private async findUserEntry(client: Client, username: string) {
@@ -277,8 +309,19 @@ export class LdapDirectoryClient {
 
     const userClient = this.createClient();
     try {
-      await this.maybeStartTls(userClient);
-      await userClient.bind(profile.dn, password);
+      await this.trackLdap(
+        'user_bind',
+        async () => {
+          await this.maybeStartTls(userClient);
+          await userClient.bind(profile.dn, password);
+        },
+        {
+          isExpectedFailure: (err) => {
+            const e = err as { code?: unknown; name?: unknown };
+            return e?.code === 49 || e?.name === 'InvalidCredentialsError';
+          },
+        },
+      );
     } catch (err: unknown) {
       const code = (err as { code?: unknown; name?: unknown })?.code;
       const name = (err as { name?: unknown })?.name;
@@ -351,6 +394,7 @@ export class LdapDirectoryClient {
         displayName,
         email: profile.email?.trim() || undefined,
         groups,
+        disabled: isLdapEntryDisabled(entry.shadowExpire, entry.pwdAccountLockedTime),
       };
     });
   }
@@ -502,24 +546,26 @@ export class LdapDirectoryClient {
 
     const userClient = this.createClient();
     try {
-      await this.maybeStartTls(userClient);
-      await userClient.bind(verified.dn, currentPassword);
-      try {
-        // RFC 3062 Password Modify extended operation.
-        await userClient.exop(
-          '1.3.6.1.4.1.4203.1.11.1',
-          encodePasswordModifyValue(verified.dn, currentPassword, newPassword),
-        );
-      } catch (err) {
-        logger.warn('RFC3062 password modify failed; falling back to userPassword replace', { error: err });
-        await userClient.modify(
-          verified.dn,
-          new Change({
-            operation: 'replace',
-            modification: new Attribute({ type: 'userPassword', values: [newPassword] }),
-          }),
-        );
-      }
+      await this.trackLdap('password_modify', async () => {
+        await this.maybeStartTls(userClient);
+        await userClient.bind(verified.dn, currentPassword);
+        try {
+          // RFC 3062 Password Modify extended operation.
+          await userClient.exop(
+            '1.3.6.1.4.1.4203.1.11.1',
+            encodePasswordModifyValue(verified.dn, currentPassword, newPassword),
+          );
+        } catch (err) {
+          logger.warn('RFC3062 password modify failed; falling back to userPassword replace', { error: err });
+          await userClient.modify(
+            verified.dn,
+            new Change({
+              operation: 'replace',
+              modification: new Attribute({ type: 'userPassword', values: [newPassword] }),
+            }),
+          );
+        }
+      });
     } finally {
       await userClient.unbind().catch(() => undefined);
     }

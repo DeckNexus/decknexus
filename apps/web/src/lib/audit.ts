@@ -181,7 +181,10 @@ export function audit(input: AuditInput, cfg?: DeckNexusConfig): AuditEvent {
     filePath = auditLogPath(resolved);
     maxBytes = resolved.auditMaxBytes;
   } catch {
+    // No writable audit file (config unreadable): that is an audit
+    // write failure, not a silent drop — count it like an append error.
     filePath = null;
+    incCounter('decknexus_audit_append_failures_total');
   }
   if (filePath) {
     const target = filePath;

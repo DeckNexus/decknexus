@@ -103,7 +103,7 @@ export async function POST(req: Request) {
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const expiresAt = parsed.data.expiresInDays
       ? new Date(Date.now() + parsed.data.expiresInDays * 86_400_000).toISOString()
@@ -169,7 +169,7 @@ export async function DELETE(req: Request) {
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const client = new EluvixAdminClient(cfg);
     const mine = await client.listKeysForUser(user.username);

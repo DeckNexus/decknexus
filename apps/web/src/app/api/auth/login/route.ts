@@ -4,6 +4,7 @@ import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { logger } from '@/lib/logger';
+import { recordAuthAttempt } from '@/lib/metrics';
 import { isMfaEnabled, verifyMfaCode } from '@/lib/mfa';
 import { dummyPasswordVerify, verifyStoredPassword } from '@/lib/password';
 import {
@@ -51,6 +52,7 @@ export async function POST(req: Request) {
       { actor: username, action: 'auth.login', outcome: 'denied', detail: { reason: 'rate_limited' } },
       cfg,
     );
+    recordAuthAttempt('locked', cfg.authMode);
     const retryAfter = Math.max(ipRes.retryAfterSeconds, acctRes.retryAfterSeconds, 1);
     return jsonError(
       'Too many login attempts. Please wait before trying again.',
@@ -130,6 +132,7 @@ export async function POST(req: Request) {
   }
 
   if (!user) {
+    recordAuthAttempt('failure', cfg.authMode);
     loginGlobalAccountLimiter.recordFailure(globalKey);
     auditFromRequest(req, ip, { actor: username, action: 'auth.login', outcome: 'failure' }, cfg);
     return jsonError('Invalid username or password', 401);
@@ -161,12 +164,14 @@ export async function POST(req: Request) {
     }
     const mfaOk = await verifyMfaCode(user.username, totp, cfg).catch(() => false);
     if (!mfaOk) {
+      recordAuthAttempt('failure', cfg.authMode);
       loginGlobalAccountLimiter.recordFailure(globalKey);
       auditFromRequest(req, ip, { actor: user.username, action: 'auth.mfa_challenge', outcome: 'failure' }, cfg);
       return jsonError('Invalid MFA code', 401, { code: 'mfa_failed' });
     }
   }
 
+  recordAuthAttempt('success', cfg.authMode);
   loginAccountLimiter.reset(accountKey);
   loginGlobalAccountLimiter.reset(globalKey);
   loginIpLimiter.release(ip);

@@ -9,7 +9,7 @@ import { HeadscaleClient } from './headscale';
 import { isValidHeadscaleTag } from './ident';
 import type { LdapGroupRecord } from './ldap';
 import { logger } from './logger';
-import { incCounter } from './metrics';
+import { incCounter, recordPolicySync } from './metrics';
 import { loadQuarantineMap, type QuarantineRecord, userReleaseTag } from './quarantine';
 import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
 
@@ -378,7 +378,16 @@ export async function syncPolicyToHeadscale(
 ): Promise<PolicySyncResult> {
   // Keyed lock: concurrent mutations + the reconciler must not interleave
   // snapshot/guardrail/push sequences (Plan II P2-11).
-  return withKeyedLock('policy-sync', () => syncPolicyToHeadscaleLocked(ldapGroups, rules, cfg, opts));
+  try {
+    const result = await withKeyedLock('policy-sync', () => syncPolicyToHeadscaleLocked(ldapGroups, rules, cfg, opts));
+    // 'disabled' (no Headscale key) is neither success nor failure and
+    // must not stamp last-success; 'unchanged' is a successful reconcile.
+    if (result.policySync !== 'disabled') recordPolicySync('success');
+    return result;
+  } catch (err) {
+    recordPolicySync('failure');
+    throw err;
+  }
 }
 
 async function syncPolicyToHeadscaleLocked(
@@ -485,7 +494,6 @@ async function syncPolicyToHeadscaleLocked(
     await hs.setPolicy(jsonText);
     await clearPolicyDirty(cfg);
     await writeLocal();
-    incCounter('decknexus_policy_sync_total', { outcome: 'success' });
     audit(
       {
         actor: opts.actor ?? 'system',
@@ -499,7 +507,6 @@ async function syncPolicyToHeadscaleLocked(
     if (err instanceof PolicySyncError) throw err;
     const reason = err instanceof Error ? err.message : String(err);
     await markPolicyDirty(cfg, reason, hash);
-    incCounter('decknexus_policy_sync_total', { outcome: 'failure' });
     audit({ actor: opts.actor ?? 'system', action: 'policy.sync', outcome: 'failure', detail: { hash, reason } }, cfg);
     throw new PolicySyncError(`Policy sync to Headscale failed: ${reason}`, compiled);
   }

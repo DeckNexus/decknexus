@@ -4,7 +4,7 @@ import { parseJsonBody } from '@/lib/api';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { findIdentityCollision } from '@/lib/ident';
-import { issueToken, listPendingTokenUsernames } from '@/lib/invites';
+import { issueToken, listPendingTokenUsernames, resolveInviteTtlHours } from '@/lib/invites';
 import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
@@ -16,6 +16,9 @@ const InviteSchema = z.object({
   username: z.string().trim().min(1).max(63),
   email: z.string().trim().email().max(254).optional(),
   groups: z.array(z.string().trim().min(1).max(63)).max(32).optional(),
+  // Admin-chosen link expiry (UI: 24/72/168/720). Clamped server-side
+  // to [1, 720] in resolveInviteTtlHours; absent = cfg.inviteTtlHours.
+  expiryHours: z.number().finite().optional(),
   currentPassword: z.string().min(1).max(256).optional(),
   password: z.string().min(1).max(256).optional(),
   totp: z.string().trim().min(1).max(32).optional(),
@@ -25,7 +28,8 @@ const InviteSchema = z.object({
  * §7.4 admin invite. Gated by the fail-closed allowSignup flag. The token
  * is returned to the inviting admin exactly once and also delivered via
  * the DECKNEXUS_WEBHOOK_URL webhook (user.invited) for mailer bridges.
- * TTL: DECKNEXUS_INVITE_TTL_HOURS (default 72).
+ * TTL: expiryHours when sent (clamped 1h–30d), else
+ * DECKNEXUS_INVITE_TTL_HOURS (default 72).
  */
 export async function POST(req: Request) {
   const cfg = loadConfig();
@@ -87,7 +91,7 @@ export async function POST(req: Request) {
         { status: 409 },
       );
     }
-    const ttlHours = cfg.inviteTtlHours;
+    const ttlHours = resolveInviteTtlHours(parsed.data.expiryHours, cfg);
     const issued = await issueToken(
       {
         purpose: 'invite',
@@ -115,6 +119,7 @@ export async function POST(req: Request) {
         action: 'user.invite',
         target: username,
         sourceIp: extractClientIp(req, cfg),
+        detail: { expiryHours: ttlHours },
         ...mapAuditOutcome('ok'),
       },
       cfg,
@@ -126,6 +131,7 @@ export async function POST(req: Request) {
         inviteUrl,
         token: issued.token,
         expiresAt: issued.expiresAt,
+        expiryHours: ttlHours,
         webhookDelivered: delivery.delivered,
       },
       { status: 201, headers: { 'Cache-Control': 'no-store' } },

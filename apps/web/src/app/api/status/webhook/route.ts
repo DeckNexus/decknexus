@@ -110,7 +110,7 @@ export async function POST(req: Request) {
   }
   auditFromRequest(
     req,
-    extractClientIp(req, cfg.trustedProxies),
+    extractClientIp(req, cfg),
     {
       actor: user.username,
       action: 'webhook.test',

@@ -34,7 +34,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const hs = new HeadscaleClient(cfg);
     const node = (await hs.listNodes()).find((n) => n.id === id);

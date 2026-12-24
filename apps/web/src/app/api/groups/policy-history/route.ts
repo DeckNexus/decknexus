@@ -114,7 +114,7 @@ export async function POST(req: Request) {
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const snapshotText = await fs.readFile(path.join(cfg.policySnapshotDir, parsed.data.name), 'utf8');
     await new HeadscaleClient(cfg).setPolicy(snapshotText);

@@ -24,6 +24,7 @@ vi.mock('@/lib/config', async (importOriginal) => {
             DECKNEXUS_AUTH_MODE: 'ldap',
             DECKNEXUS_STATE_DIR: '/tmp/decknexus-integration-test',
             DECKNEXUS_WEBHOOK_URL: 'http://127.0.0.1:9/decknexus',
+            DECKNEXUS_WEBHOOK_SECRET: 'test-webhook-secret',
           }),
   };
 });
@@ -50,6 +51,9 @@ vi.mock('@/lib/session', () => ({
   SESSION_COOKIE_NAME_HOST: '__Host-decknexus_session',
 }));
 vi.mock('@/lib/step-up', () => ({ requireStepUp: async () => null }));
+vi.mock('@/lib/policy-response', () => ({
+  syncAfterMutation: async () => ({ errorResponse: null, policySync: 'ok', warnings: [] }),
+}));
 vi.mock('@/lib/ldap', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ldap')>();
   return {
@@ -97,6 +101,7 @@ describe('integration: config Slice C vars', () => {
       DECKNEXUS_DNS_NAMESERVERS: '10.0.0.53, fd00::53',
       DECKNEXUS_DNS_SEARCH_DOMAINS: 'corp.example.com',
       DECKNEXUS_WEBHOOK_URL: 'https://hooks.example.com/x',
+      DECKNEXUS_WEBHOOK_SECRET: 'test-webhook-secret',
       DECKNEXUS_INVITE_TTL_HOURS: '24',
       DECKNEXUS_PASSWORD_RESET_TTL_MINUTES: '30',
     });
@@ -111,7 +116,11 @@ describe('integration: config Slice C vars', () => {
 
   it('rejects cleartext webhook, bad TTL, bad nameserver, bad suffix', () => {
     expect(() => loadConfig({ DECKNEXUS_WEBHOOK_URL: 'http://hooks.example.com/x' })).toThrow(ConfigError);
-    expect(loadConfig({ DECKNEXUS_WEBHOOK_URL: 'http://127.0.0.1:9999/x' }).webhookUrl).toContain('127.0.0.1');
+    expect(
+      loadConfig({ DECKNEXUS_WEBHOOK_URL: 'http://127.0.0.1:9999/x', DECKNEXUS_WEBHOOK_SECRET: 's' }).webhookUrl,
+    ).toContain('127.0.0.1');
+    // Webhook secret is mandatory with a URL (token-bearing payloads).
+    expect(() => loadConfig({ DECKNEXUS_WEBHOOK_URL: 'https://hooks.example.com/x' })).toThrow(/WEBHOOK_SECRET/);
     expect(() => loadConfig({ DECKNEXUS_INVITE_TTL_HOURS: '0' })).toThrow(ConfigError);
     expect(() => loadConfig({ DECKNEXUS_PASSWORD_RESET_TTL_MINUTES: 'soon' })).toThrow(ConfigError);
     expect(() => loadConfig({ DECKNEXUS_DNS_NAMESERVERS: '999.1.1.1' })).toThrow(ConfigError);
@@ -130,7 +139,10 @@ describe('integration: expiry notification dedup', () => {
       calls += 1;
       return new Response('ok', { status: 200 });
     }) as typeof fetch;
-    const opts = { env: { DECKNEXUS_WEBHOOK_URL: 'https://hooks.example.com/x' }, fetchFn };
+    const opts = {
+      env: { DECKNEXUS_WEBHOOK_URL: 'https://hooks.example.com/x', DECKNEXUS_WEBHOOK_SECRET: 's' },
+      fetchFn,
+    };
     const first = await runExpiryNotificationCheck(cfg, nodes, opts);
     expect(first.notified).toBe(1);
     const second = await runExpiryNotificationCheck(cfg, nodes, opts);
@@ -181,6 +193,9 @@ describe('route: POST /api/users/[username]', () => {
     expect(disable.status).toBe(200);
     expect(mockState.disabledCalls).toContainEqual(['alice', true]);
     expect(mockState.revoked).toContain('alice');
+    const disableBody = (await disable.json()) as Record<string, unknown>;
+    expect(disableBody.policySync).toBe('ok');
+    expect(disableBody.nodesExpired).toBe(0);
 
     const reset = await POST(
       new Request('http://localhost/api/users/alice', {
@@ -192,7 +207,7 @@ describe('route: POST /api/users/[username]', () => {
     );
     expect(reset.status).toBe(200);
     const body = (await reset.json()) as Record<string, unknown>;
-    expect(String(body.resetUrl)).toContain('/password-reset?token=');
+    expect(String(body.resetUrl)).toContain('/password-reset#token=');
 
     const self = await POST(
       new Request('http://localhost/api/users/admin', {

@@ -48,6 +48,21 @@ export function tokenStatePath(
   return path.join(path.dirname(cfg.groupRulesPath), 'auth-tokens.json');
 }
 
+export const INVITE_TTL_MIN_HOURS = 1;
+export const INVITE_TTL_MAX_HOURS = 24 * 30;
+
+/**
+ * Invite TTL from the admin's expiryHours choice (Slice B UI sends
+ * 24/72/168/720): honored when present, clamped to sane bounds
+ * [1h, 30d] — the same ceiling config enforces on
+ * DECKNEXUS_INVITE_TTL_HOURS — and defaulting to cfg.inviteTtlHours
+ * when absent or not a finite number.
+ */
+export function resolveInviteTtlHours(requested: number | undefined, cfg: DeckNexusConfig = loadConfig()): number {
+  if (requested === undefined || !Number.isFinite(requested)) return cfg.inviteTtlHours;
+  return Math.min(INVITE_TTL_MAX_HOURS, Math.max(INVITE_TTL_MIN_HOURS, Math.floor(requested)));
+}
+
 export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }

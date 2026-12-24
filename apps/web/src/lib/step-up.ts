@@ -3,6 +3,7 @@ import { jsonError } from './api';
 import { auditFromRequest } from './audit';
 import type { DeckNexusConfig } from './config';
 import { LdapDirectoryClient } from './ldap';
+import { recordStepUp } from './metrics';
 import { isMfaEnabled, verifyMfaCode } from './mfa';
 import { verifyStoredPassword } from './password';
 import { credentialMutationLimiter, extractClientIp } from './security';
@@ -39,6 +40,7 @@ export async function requireStepUp(
     const limitKey = `stepup:${ip}:${user.username.toLowerCase()}`;
     const res = credentialMutationLimiter.reserve(limitKey);
     if (!res.allowed) {
+      recordStepUp('locked');
       return jsonError(
         'Too many attempts. Please wait before trying again.',
         429,
@@ -59,10 +61,12 @@ export async function requireStepUp(
       ok = false;
     }
     if (ok) {
+      recordStepUp('success');
       credentialMutationLimiter.reset(limitKey);
       auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up', detail: { forAction: action } }, cfg);
       return null;
     }
+    recordStepUp('failure');
     auditFromRequest(
       req,
       ip,
@@ -71,6 +75,7 @@ export async function requireStepUp(
     );
     return jsonError('Step-up verification failed', 401, { code: 'step_up_failed' });
   }
+  recordStepUp('denied');
   auditFromRequest(
     req,
     ip,

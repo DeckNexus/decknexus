@@ -100,7 +100,7 @@ export async function PUT(req: Request) {
     });
     auditFromRequest(
       req,
-      extractClientIp(req, cfg.trustedProxies),
+      extractClientIp(req, cfg),
       {
         actor: user.username,
         action: 'ai.settings_update',
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
   if (!cfg.eluvixAdminKey) return jsonError('Eluvix admin key is not configured', 503);
   const parsed = await parseJsonBody(req, RotateSchema, { maxBytes: 4096, allowEmpty: true });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const stepUp = await requireStepUp(req, user, cfg, 'ai.key_rotate', parsed.data.currentPassword);
   if (stepUp) return stepUp;
   const quota = keyRotationLimiter.reserve(`rotate:${user.username.toLowerCase()}`);

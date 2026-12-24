@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   if (q.length < 2) return jsonOk({ results: [] });
 
   const results: Array<{ type: string; title: string; detail: string; href: string }> = [];
-  const matches = (...fields: Array<string | undefined>) => fields.some((f) => f && f.toLowerCase().includes(q));
+  const matches = (...fields: Array<string | undefined>) => fields.some((f) => f?.toLowerCase().includes(q));
 
   if (cfg.headscaleApiKey) {
     try {

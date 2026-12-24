@@ -26,7 +26,7 @@ paths = [
 # disposable local slapd/Headscale (scripts/integration/), named
 # *-integration-password / integration-*-password so they can never be
 # mistaken for real secrets. Anything else in that directory still scans.
-[allowlist]
+[[allowlists]]
 description = "throwaway integration-harness seed passwords"
 regexTarget = "match"
 regexes = [
@@ -34,3 +34,16 @@ regexes = [
   '''integration-[a-z]+-password''',
 ]
 paths = ['''scripts/integration/.*''']
+
+# Username-screening test fixture "alice-in-wonderland-42" in
+# plan-ii-slice-a.test.ts trips generic-api-key. It is not a credential
+# (a deliberately weak password the screening must reject); the test now
+# assembles it at runtime, and this exact-match entry covers only the
+# historical commit CI's full-history scan still sees. Exact-match
+# regex only, deliberately no paths entry: gitleaks allowlist
+# conditions are OR-ed, so a path would exempt every secret in that
+# file. Any other value anywhere still scans.
+[[allowlists]]
+description = "username-screening password fixture in Slice A test, not a credential"
+regexTarget = "match"
+regexes = ['''alice-in-wonderland-42''']

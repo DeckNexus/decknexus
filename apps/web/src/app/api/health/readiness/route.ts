@@ -3,6 +3,7 @@ import { type DeckNexusConfig, loadConfig } from '@/lib/config';
 import { EluvixAdminClient } from '@/lib/eluvix';
 import { HeadscaleClient } from '@/lib/headscale';
 import { LdapDirectoryClient } from '@/lib/ldap';
+import { type DependencyName, setDependencyUp } from '@/lib/metrics';
 import { readPolicyDirty } from '@/lib/policy';
 import { getSessionUser } from '@/lib/session';
 import { WatchTalkAdminClient } from '@/lib/watchtalk';
@@ -57,6 +58,14 @@ async function buildReadiness(cfg: DeckNexusConfig): Promise<{ body: Record<stri
         if (!gw.reachable) throw new Error(gw.error || 'Eluvix gateway unreachable');
       })
     : { status: 'disabled' };
+
+  // Publish per-dependency readiness for /api/metrics scrapes
+  // (decknexus_dependency_up; absent = disabled). Probes here are the
+  // authoritative source; upstream calls also update the gauge between
+  // probes (lib/metrics recordUpstreamAttempt).
+  for (const [name, dep] of Object.entries(deps)) {
+    setDependencyUp(name as DependencyName, dep.status);
+  }
 
   const dirty = await readPolicyDirty(cfg);
   const requiredOk = deps.headscale.status !== 'degraded' && deps.ldap.status !== 'degraded' && !dirty;

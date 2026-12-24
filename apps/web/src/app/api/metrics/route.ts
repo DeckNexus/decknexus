@@ -40,8 +40,17 @@ export async function GET(req: Request) {
     }
   }
   const dirty = await readPolicyDirty(cfg);
+  // Reconcile lag: seconds since the persisted dirty flag was set
+  // (0 when clean; an unreadable flag reports since='unknown', lag 0,
+  // and relies on decknexus_policy_dirty=1 to alert). Last-success is
+  // a stored gauge stamped by recordPolicySync in lib/metrics.
+  const dirtySinceMs = dirty ? Date.parse(dirty.since) : Number.NaN;
+  const reconcileLagSeconds = Number.isFinite(dirtySinceMs)
+    ? Math.max(0, Math.floor((Date.now() - dirtySinceMs) / 1000))
+    : 0;
   const body = renderPrometheusMetrics([
     { name: 'decknexus_policy_dirty', value: dirty ? 1 : 0 },
+    { name: 'decknexus_policy_reconcile_lag_seconds', value: reconcileLagSeconds },
     {
       name: 'decknexus_build_info',
       value: 1,

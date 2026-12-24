@@ -3,6 +3,7 @@ import { jsonError, jsonOk, parseJsonBody } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
+import { recordStepUp } from '@/lib/metrics';
 import { isMfaEnabled, verifyMfaCode } from '@/lib/mfa';
 import { verifyStoredPassword } from '@/lib/password';
 import { credentialMutationLimiter, extractClientIp } from '@/lib/security';
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
   const limitKey = `stepup:${ip}:${user.username.toLowerCase()}`;
   const res = credentialMutationLimiter.reserve(limitKey);
   if (!res.allowed) {
+    recordStepUp('locked');
     return jsonError(
       'Too many attempts. Please wait before trying again.',
       429,
@@ -53,9 +55,11 @@ export async function POST(req: Request) {
     ok = false;
   }
   if (!ok) {
+    recordStepUp('failure');
     auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up', outcome: 'failure' }, cfg);
     return jsonError('Step-up verification failed', 401, { code: 'step_up_failed' });
   }
+  recordStepUp('success');
   credentialMutationLimiter.reset(limitKey);
   auditFromRequest(req, ip, { actor: user.username, action: 'auth.step_up' }, cfg);
   const token = await signSessionToken(user, cfg, { authTime: Date.now() });

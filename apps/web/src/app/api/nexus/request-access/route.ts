@@ -1,19 +1,19 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { parseJsonBody } from '@/lib/api';
-import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { notify } from '@/lib/notifications';
 import { evaluateUserNetworkAccess, loadGroupAccessRules } from '@/lib/policy';
 import { HeadscaleRoutesClient } from '@/lib/routes';
-import { extractClientIp, sanitizePublicError } from '@/lib/security';
+import { sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
+import { POST as createStoredAccessRequest } from '../../inbox/access-requests/route';
 
 /**
- * §6.5/§7.4 access requests. The existing GET /api/nexus hides restricted
- * networks from non-admins; this endpoint (new file, Slice C) exposes
- * restricted name/prefix only and lets users request access, delivered to
- * admins via the access.requested webhook + audit log.
+ * §6.5/§7.4 access requests. GET exposes restricted name/prefix only.
+ * POST is the legacy request-access endpoint, retired into the Slice B
+ * inbox: it delegates to POST /api/inbox/access-requests so the request
+ * is stored (admin queue + in-portal notifications) instead of
+ * evaporating into a webhook + audit line. Auth, rate limiting, and
+ * audit are the inbox handler's; the response keeps the legacy
+ * 202 { ok, webhookDelivered } shape and adds the stored request id.
  */
 export async function GET() {
   const cfg = loadConfig();
@@ -47,43 +47,24 @@ export async function GET() {
   }
 }
 
-const RequestSchema = z.object({
-  prefix: z.string().trim().min(3).max(64),
-  nodeName: z.string().trim().max(128).optional(),
-  reason: z.string().trim().max(500).optional(),
-});
-
 export async function POST(req: Request) {
-  const cfg = loadConfig();
-  const user = await getSessionUser(cfg, { requireFreshLdap: true });
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const parsed = await parseJsonBody(req, RequestSchema, {
-    maxBytes: 16_384,
-    invalidMessage: 'prefix is required',
-  });
-  if (!parsed.ok) return parsed.response;
-
-  const delivery = await notify('access.requested', {
-    username: user.username,
-    email: user.email,
-    groups: user.groups,
-    prefix: parsed.data.prefix,
-    nodeName: parsed.data.nodeName,
-    reason: parsed.data.reason,
-  });
-  auditEvent(
-    {
-      actor: user.username,
-      action: 'access.request',
-      target: parsed.data.prefix,
-      sourceIp: extractClientIp(req, cfg),
-      ...mapAuditOutcome(delivery.delivered ? 'ok' : delivery.skipped ? 'no-webhook' : 'delivery-failed'),
-    },
-    cfg,
-  );
+  const res = await createStoredAccessRequest(req);
+  if (!res.ok) return res;
+  const body = (await res.json()) as {
+    webhookDelivered?: boolean;
+    duplicate?: boolean;
+    request?: { id: string };
+  };
   return NextResponse.json(
-    { ok: true, webhookDelivered: delivery.delivered },
+    {
+      ok: true,
+      webhookDelivered: body.webhookDelivered ?? false,
+      stored: true,
+      duplicate: body.duplicate ?? false,
+      id: body.request?.id,
+      requestId: body.request?.id,
+      request: body.request,
+    },
     { status: 202, headers: { 'Cache-Control': 'no-store' } },
   );
 }

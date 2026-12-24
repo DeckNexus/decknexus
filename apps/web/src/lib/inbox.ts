@@ -173,7 +173,7 @@ export async function decideAccessRequest(
 ): Promise<AccessRequest | null> {
   return mutateInbox(cfg, (state) => {
     const req = state.accessRequests.find((r) => r.id === id);
-    if (!req || req.status !== 'pending') return null;
+    if (req?.status !== 'pending') return null;
     req.status = decision.status;
     req.decidedAt = new Date().toISOString();
     req.decidedBy = decision.decidedBy;

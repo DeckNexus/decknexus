@@ -61,7 +61,7 @@ export async function PUT(req: Request) {
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const updated = await new LdapDirectoryClient(cfg).updateUserProfile(user.username, {
       displayName: parsed.data.displayName,

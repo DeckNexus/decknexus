@@ -75,7 +75,7 @@ export async function DELETE(req: Request) {
       { 'Retry-After': String(mut.retryAfterSeconds) },
     );
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     const removed = await withKeyedLock('auth-tokens', async () => {
       // Ensure the file exists in the expected shape before rewriting.
