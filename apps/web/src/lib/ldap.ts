@@ -302,10 +302,7 @@ export class LdapDirectoryClient {
    * session refresh path); admin flows that must see disabled users
    * (enable, reset, existence checks) pass allowDisabled.
    */
-  async getUserProfile(
-    rawUsername: string,
-    opts: { allowDisabled?: boolean } = {},
-  ): Promise<LdapUserRecord | null> {
+  async getUserProfile(rawUsername: string, opts: { allowDisabled?: boolean } = {}): Promise<LdapUserRecord | null> {
     const username = assertValidLdapIdent(rawUsername, 'username');
     const profile = await this.withServiceBind(async (client) => {
       const entry = await this.findUserEntry(client, username);

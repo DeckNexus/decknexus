@@ -6,10 +6,11 @@ import { compileHeadscaleAclPolicy } from '../policy';
 import { WatchTalkAdminClient } from '../watchtalk';
 
 describe('WatchTalk & Eluvix integration in DeckNexus', () => {
-  it('normalizes localhost:3588 to 127.0.0.1:3588 and reads DECKNEXUS_/VOXNEXUS_ envs', () => {
+  it('normalizes localhost:3588 and ignores removed VOXNEXUS_ aliases', () => {
     const cfg = loadConfig({
       DECKNEXUS_ELUVIX_API_URL: 'https://localhost:3588/api/v1/',
-      VOXNEXUS_WATCHTALK_API_URL: 'http://127.0.0.1:8765/',
+      // Non-default port: proves the legacy alias is ignored, not read.
+      VOXNEXUS_WATCHTALK_API_URL: 'http://127.0.0.1:9999/',
     });
     expect(cfg.eluvixApiUrl).toBe('https://127.0.0.1:3588');
     expect(cfg.watchtalkApiUrl).toBe('http://127.0.0.1:8765');

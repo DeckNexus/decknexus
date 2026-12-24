@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { LdapDirectoryClient } from '@/lib/ldap';

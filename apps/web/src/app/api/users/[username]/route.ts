@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { auditEvent } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
+import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { issueToken } from '@/lib/invites';
 import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
-import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { notify } from '@/lib/notifications';
 import { syncAfterMutation } from '@/lib/policy-response';
 import { effectiveNodeOwner, loadQuarantineMap } from '@/lib/quarantine';

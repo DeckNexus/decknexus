@@ -317,14 +317,32 @@ describe('WS1 auth hardening primitives', () => {
     expect(limiter.reserve('k', 1000).allowed).toBe(true);
   });
 
-  it('forwarding headers honored only for trusted proxies', () => {
+  it('peer-IP header honored only when authenticated (Plan II P1-1)', () => {
     const req = new Request('https://portal.example.com/api/auth/login', {
       method: 'POST',
       headers: { 'x-forwarded-for': '6.6.6.6', 'x-decknexus-peer-ip': '10.0.0.1' },
     });
-    expect(extractClientIp(req, [])).toBe('10.0.0.1');
-    expect(extractClientIp(req, ['10.0.0.0/8'])).toBe('6.6.6.6');
+    // Unauthenticated assertion is spoofable: ignored entirely, even when
+    // the claimed peer sits inside a trusted CIDR.
+    expect(extractClientIp(req, [])).toBe('127.0.0.1');
+    expect(extractClientIp(req, ['10.0.0.0/8'])).toBe('127.0.0.1');
+    // Explicit header opt-in trusts the assertion + forwarding headers.
     expect(extractClientIp(req, ['header'])).toBe('6.6.6.6');
+    // Shared-secret authenticated proxy: peer trusted, XFF honored when
+    // the peer is a configured trusted proxy.
+    const authed = new Request('https://portal.example.com/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'x-forwarded-for': '6.6.6.6',
+        'x-decknexus-peer-ip': '10.0.0.1',
+        'x-decknexus-proxy-secret': 'proxy-secret',
+      },
+    });
+    expect(extractClientIp(authed, { trustedProxies: ['10.0.0.0/8'], proxySharedSecret: 'proxy-secret' })).toBe(
+      '6.6.6.6',
+    );
+    expect(extractClientIp(authed, { trustedProxies: [], proxySharedSecret: 'proxy-secret' })).toBe('10.0.0.1');
+    expect(extractClientIp(authed, { trustedProxies: ['10.0.0.0/8'], proxySharedSecret: 'wrong' })).toBe('127.0.0.1');
     const noPeer = new Request('https://portal.example.com/', { headers: { 'x-forwarded-for': '6.6.6.6' } });
     expect(extractClientIp(noPeer, [])).toBe('127.0.0.1');
   });

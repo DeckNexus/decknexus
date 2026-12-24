@@ -191,8 +191,7 @@ export function verifiedPeerIp(req: Request, cfg: ClientIpConfig | string[] = []
 export function extractClientIp(req: Request, cfg: ClientIpConfig | string[] = []): string {
   const trustedProxies = Array.isArray(cfg) ? cfg : cfg.trustedProxies;
   const peer = verifiedPeerIp(req, cfg);
-  const trustForwarding =
-    trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
+  const trustForwarding = trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
   if (trustForwarding) {
     const cfIp = req.headers.get('cf-connecting-ip')?.trim();
     if (cfIp) return cfIp.slice(0, 64);

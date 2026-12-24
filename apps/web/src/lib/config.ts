@@ -400,7 +400,11 @@ function parseConfig(env: Env): DeckNexusConfig {
   const ldapStartTls = parseBool(env, 'DECKNEXUS_LDAP_START_TLS', false);
   assertSecureLdapUrl(ldapUrl, allowInsecureLdap, ldapStartTls);
   if (ldapStartTls && ldapUrl.startsWith('ldaps://')) {
-    warnOnce('ldap-starttls-ldaps', 'DECKNEXUS_LDAP_START_TLS is set with ldaps://; StartTLS is redundant and skipped', {});
+    warnOnce(
+      'ldap-starttls-ldaps',
+      'DECKNEXUS_LDAP_START_TLS is set with ldaps://; StartTLS is redundant and skipped',
+      {},
+    );
   }
 
   const adminGroups = (pick(env, 'DECKNEXUS_ADMIN_GROUPS') || 'decknexus-admins,axonwall-admin,axonwall-admins')

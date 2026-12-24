@@ -39,9 +39,14 @@ export async function DELETE(req: Request) {
   const limitKey = `mfa:${ip}:${user.username.toLowerCase()}`;
   const limit = credentialMutationLimiter.reserve(limitKey);
   if (!limit.allowed) {
-    return jsonError('Too many attempts. Please wait before trying again.', 429, {}, {
-      'Retry-After': String(limit.retryAfterSeconds),
-    });
+    return jsonError(
+      'Too many attempts. Please wait before trying again.',
+      429,
+      {},
+      {
+        'Retry-After': String(limit.retryAfterSeconds),
+      },
+    );
   }
   try {
     const ok = await disableMfa(user.username, parsed.data.code, cfg);

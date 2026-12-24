@@ -73,12 +73,7 @@ const lastHashByPath = new Map<string, string>();
 
 function hashAuditEvent(event: AuditEvent, prevHash: string): string {
   const { hash: _hash, prevHash: _prev, ...rest } = event;
-  return crypto
-    .createHash('sha256')
-    .update(prevHash)
-    .update('\n')
-    .update(JSON.stringify(rest))
-    .digest('hex');
+  return crypto.createHash('sha256').update(prevHash).update('\n').update(JSON.stringify(rest)).digest('hex');
 }
 
 /** Verify a sequence of persisted events (oldest first) against the chain. */
@@ -252,37 +247,49 @@ export async function readAuditEvents(
     (!opts.action || e.action === opts.action) &&
     (!opts.actor || e.actor.toLowerCase() === opts.actor.toLowerCase()) &&
     (!opts.since || e.ts >= opts.since);
-  let events: AuditEvent[] = [];
-  try {
-    // Tail-read: start with a window sized to the request and grow x4
-    // only while filters starve the result, capped at 32 MiB, instead of
-    // loading an unbounded log file into memory.
-    let window = Math.max(262_144, limit * 2048);
-    for (;;) {
-      const { text, truncated } = await readTailText(auditLogPath(cfg), window);
-      events = [];
-      for (const line of text.split('\n')) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed) as AuditEvent;
-          if (parsed && typeof parsed.action === 'string' && typeof parsed.ts === 'string') {
-            events.push(parsed);
-          }
-        } catch {
-          // Skip torn/corrupt lines rather than failing the whole read.
-        }
+  const parseLines = (text: string): AuditEvent[] => {
+    const out: AuditEvent[] = [];
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = JSON.parse(trimmed) as AuditEvent;
+        if (parsed && typeof parsed.action === 'string' && typeof parsed.ts === 'string') out.push(parsed);
+      } catch {
+        // Skip torn/corrupt lines rather than failing the whole read.
       }
-      const matched = events.filter(matches).length;
-      if (!truncated || matched >= limit || window >= 32 * 1024 * 1024) break;
-      window *= 4;
     }
-  } catch (err) {
-    if (!(err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT')) {
-      throw err;
+    return out;
+  };
+  // Tail-read the live file first (window sized to the request, growing
+  // x4 while filters starve the result, capped 32 MiB), then walk rotated
+  // generations newest-to-oldest until the limit is satisfied. Never
+  // loads an unbounded log into memory.
+  const base = auditLogPath(cfg);
+  const generations = [base, `${base}.1`, `${base}.2`, `${base}.3`];
+  let events: AuditEvent[] = [];
+  let sawAnyFile = false;
+  for (const file of generations) {
+    if (events.filter(matches).length >= limit) break;
+    try {
+      let window = Math.max(262_144, limit * 2048);
+      let fileEvents: AuditEvent[] = [];
+      for (;;) {
+        const { text, truncated } = await readTailText(file, window);
+        fileEvents = parseLines(text);
+        const matchedHere = fileEvents.filter(matches).length + events.filter(matches).length;
+        if (!truncated || matchedHere >= limit || window >= 32 * 1024 * 1024) break;
+        window *= 4;
+      }
+      sawAnyFile = true;
+      events = [...fileEvents, ...events];
+    } catch (err) {
+      if (!(err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'ENOENT')) {
+        throw err;
+      }
     }
-    events = [...ring];
   }
+  if (!sawAnyFile) events = [...ring];
   return events.filter(matches).slice(-limit).reverse();
 }
 

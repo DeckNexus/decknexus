@@ -76,7 +76,14 @@ export function sanitizeWatchUserId(raw: string): string {
  * (Plan II P1-4) instead of silently sharing devices/tenants.
  */
 export function identityCollisionKey(raw: string): string {
-  return sanitizeHeadscaleUsername(raw);
+  // Fold every separator variant to '-': downstream systems (Headscale
+  // user normalization, WatchTalk tenant ids, tag encoding inputs) do
+  // not reliably distinguish '.', '_' and '-', so alice.smith /
+  // alice_smith / alice-smith must be treated as one identity here.
+  return sanitizeHeadscaleUsername(raw)
+    .replace(/[._]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 /** Existing username (different from `candidate`) sharing its downstream

@@ -17,12 +17,14 @@ const MfaUserSchema = z.object({
   secretEnc: z.string().min(1),
   enabled: z.boolean(),
   pendingExpiresAt: z.string().optional(),
-  recoveryCodeHashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(32).default([]),
+  recoveryCodeHashes: z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .max(32)
+    .default([]),
   lastTotpCounter: z.number().int().nonnegative().default(0),
   createdAt: z.string(),
   enabledAt: z.string().optional(),
 });
-type MfaUser = z.infer<typeof MfaUserSchema>;
 
 const MfaFileSchema = z.object({
   version: z.literal(1).default(1),
@@ -106,7 +108,10 @@ function decryptSecret(cfg: DeckNexusConfig, enc: string): string {
 }
 
 function hashRecoveryCode(code: string): string {
-  return crypto.createHash('sha256').update(code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()).digest('hex');
+  return crypto
+    .createHash('sha256')
+    .update(code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase())
+    .digest('hex');
 }
 
 function generateRecoveryCodes(count = 10): string[] {
@@ -131,10 +136,7 @@ export interface MfaStatus {
   recoveryCodesRemaining: number;
 }
 
-export async function getMfaStatus(
-  username: string,
-  cfg: DeckNexusConfig = loadConfig(),
-): Promise<MfaStatus> {
+export async function getMfaStatus(username: string, cfg: DeckNexusConfig = loadConfig()): Promise<MfaStatus> {
   const file = await loadMfaFile(cfg);
   const rec = file.users[keyFor(username)];
   if (!rec?.enabled) return { enabled: false, recoveryCodesRemaining: 0 };

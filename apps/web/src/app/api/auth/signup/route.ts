@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
-import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { auditEvent } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
+import { findIdentityCollision } from '@/lib/ident';
 import { consumeToken, peekToken } from '@/lib/invites';
-import { screenNewPassword } from '@/lib/password';
 import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
+import { screenNewPassword } from '@/lib/password';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { invalidateLdapProfileCache } from '@/lib/session';
-import { createLdapUser } from '@/lib/users-admin';
+import { createLdapUser, listLdapUsers } from '@/lib/users-admin';
 
 const SignupSchema = z
   .object({
@@ -71,6 +72,16 @@ export async function POST(req: Request) {
       const screenError = screenNewPassword(parsed.data.password, peeked.username);
       if (screenError) {
         return NextResponse.json({ error: screenError }, { status: 400 });
+      }
+      const collision = findIdentityCollision(
+        peeked.username,
+        (await listLdapUsers(cfg).catch(() => [])).map((u) => u.username),
+      );
+      if (collision) {
+        return NextResponse.json(
+          { error: 'This invite cannot be completed; contact an administrator.' },
+          { status: 409 },
+        );
       }
       const record = await consumeToken(parsed.data.inviteToken, 'invite', cfg).catch(() => null);
       if (!record) {
