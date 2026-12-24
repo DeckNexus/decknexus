@@ -22,6 +22,14 @@ export interface HeadscaleNode {
   createdAt?: string;
   forcedTags: string[];
   validTags: string[];
+  /** Slice B drawer enrichment from Headscale hostInfo/routes (optional). */
+  hostname?: string;
+  os?: string;
+  osVersion?: string;
+  clientVersion?: string;
+  endpoints?: string[];
+  availableRoutes?: string[];
+  approvedRoutes?: string[];
 }
 
 export interface HeadscalePreAuthKey {
@@ -58,6 +66,22 @@ export function extractNodeRegistrationKey(rawInput: string): string {
     throw new Error('Invalid node registration key format');
   }
   return candidate;
+}
+
+/** Extract drawer fields (OS/version/endpoint/routes) from a raw node. */
+function nodeHostFields(n: Record<string, unknown>): Partial<HeadscaleNode> {
+  const host = (n.hostInfo ?? n.host_info ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  const arr = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+  return {
+    hostname: str(host.Hostname ?? host.hostname),
+    os: str(host.OS ?? host.os),
+    osVersion: str(host.OSVersion ?? host.osVersion),
+    clientVersion: str(host.IPNVersion ?? host.ipnVersion ?? n.clientVersion),
+    endpoints: arr(n.endpoints),
+    availableRoutes: arr(n.availableRoutes),
+    approvedRoutes: arr(n.approvedRoutes),
+  };
 }
 
 const nodesCache = new TtlCache<HeadscaleNode[]>(5_000);
@@ -157,6 +181,7 @@ export class HeadscaleClient {
         createdAt: typeof n.createdAt === 'string' ? n.createdAt : undefined,
         forcedTags: Array.isArray(n.forcedTags) ? n.forcedTags.map(String) : [],
         validTags: Array.isArray(n.validTags) ? n.validTags.map(String) : [],
+        ...nodeHostFields(n),
       };
     });
   }

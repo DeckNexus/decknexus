@@ -70,8 +70,8 @@ export async function provisionWatchPairingForUser(
   });
   const qrDataUrl = await QRCode.toDataURL(qrPayload, {
     width: 220,
-    margin: 1,
-    color: { dark: '#22d3ee', light: '#06080f' },
+    margin: 2,
+    color: { dark: '#000000', light: '#ffffff' },
   });
 
   return {

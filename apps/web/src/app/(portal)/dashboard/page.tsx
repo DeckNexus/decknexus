@@ -164,7 +164,9 @@ export default function DashboardPage() {
               <Badge tone="info">FIRST RUN</Badge> No devices yet — run the guided setup below to join your first deck.
             </p>
           )}
-          {(showWizard || nodes.length === 0) && <OnboardingWizard onJoined={() => void decks.reload()} />}
+          {(showWizard || nodes.length === 0) && (
+            <OnboardingWizard isAdmin={Boolean(decks.data?.isAdmin)} onJoined={() => void decks.reload()} />
+          )}
         </>
       )}
     </div>
