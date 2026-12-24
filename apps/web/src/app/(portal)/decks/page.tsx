@@ -21,6 +21,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { QrCode } from '@/components/QrCode';
 import {
   apiFetch,
   Badge,
@@ -120,6 +121,68 @@ export default function DecksPage() {
   const [aclTags, setAclTags] = useState('');
   const [acceptRoutes, setAcceptRoutes] = useState(true);
   const [acceptDns, setAcceptDns] = useState(true);
+  const [keyLabel, setKeyLabel] = useState('');
+  const [keyPurpose, setKeyPurpose] = useState('');
+  const [bulkCount, setBulkCount] = useState(1);
+  const [bulkKeys, setBulkKeys] = useState<Array<{ id: string; key: string; command: string; expiration?: string }>>(
+    [],
+  );
+  const keyLabels = useApi<{ labels: Record<string, { label: string; purpose: string }> }>('/api/inbox/key-labels');
+
+  const PRESETS: Record<string, { label: string; apply: () => void }> = {
+    axonwall: {
+      label: 'Axonwall router',
+      apply: () => {
+        setTtl(60 * 24);
+        setEphemeral(false);
+        setReusable(false);
+        setAclTags(isAdmin ? 'tag:axonwall-router' : '');
+        setAcceptRoutes(false);
+        setAcceptDns(false);
+        setKeyLabel('Axonwall router');
+        setKeyPurpose('Subnet router / exit node enrollment');
+      },
+    },
+    server: {
+      label: 'Server',
+      apply: () => {
+        setTtl(isAdmin ? 60 * 24 * 7 : 60);
+        setEphemeral(false);
+        setReusable(false);
+        setAclTags(isAdmin ? 'tag:server' : '');
+        setAcceptRoutes(true);
+        setAcceptDns(true);
+        setKeyLabel('Server');
+        setKeyPurpose('Always-on server enrollment');
+      },
+    },
+    ci: {
+      label: 'CI runner',
+      apply: () => {
+        setTtl(60);
+        setEphemeral(true);
+        setReusable(isAdmin);
+        setAclTags(isAdmin ? 'tag:ci' : '');
+        setAcceptRoutes(true);
+        setAcceptDns(false);
+        setKeyLabel('CI runner');
+        setKeyPurpose('Ephemeral CI job enrollment');
+      },
+    },
+    phone: {
+      label: 'Phone / watch',
+      apply: () => {
+        setTtl(60);
+        setEphemeral(false);
+        setReusable(false);
+        setAclTags('');
+        setAcceptRoutes(true);
+        setAcceptDns(true);
+        setKeyLabel('Phone / watch');
+        setKeyPurpose('Mobile device — use authkey + login server in the app');
+      },
+    },
+  };
   const countdown = useCountdown(preAuth?.preAuthKey?.expiration);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: deps are intentional triggers to reset pagination
@@ -272,14 +335,14 @@ export default function DecksPage() {
     URL.revokeObjectURL(url);
   }
 
-  async function generatePreAuthKey() {
-    setGeneratingKey(true);
-    try {
-      const tags = aclTags
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const result = await apiFetch<PreAuthResult>('/api/decks/preauth', {
+  async function mintOne() {
+    const tags = aclTags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    return apiFetch<PreAuthResult & { preAuthKey: { id?: string; key?: string; expiration?: string } }>(
+      '/api/decks/preauth',
+      {
         method: 'POST',
         body: JSON.stringify({
           reusable: isAdmin && reusable,
@@ -287,15 +350,64 @@ export default function DecksPage() {
           ttlMinutes: ttl,
           ...(tags.length ? { aclTags: tags } : {}),
         }),
-      });
-      setPreAuth(result);
-      toast('success', 'Pre-auth key minted — shown once, copy it now');
+      },
+    );
+  }
+
+  async function saveLabel(keyId?: string) {
+    if (!keyId || (!keyLabel.trim() && !keyPurpose.trim())) return;
+    await apiFetch('/api/inbox/key-labels', {
+      method: 'POST',
+      body: JSON.stringify({ keyId, label: keyLabel.trim(), purpose: keyPurpose.trim() }),
+    }).catch(() => undefined);
+    void keyLabels.reload();
+  }
+
+  async function generatePreAuthKey() {
+    setGeneratingKey(true);
+    try {
+      if (bulkCount > 1) {
+        const minted: typeof bulkKeys = [];
+        for (let i = 0; i < bulkCount; i++) {
+          const result = await mintOne();
+          minted.push({
+            id: result.preAuthKey.id || String(i + 1),
+            key: result.preAuthKey.key || '',
+            command: result.command + (acceptRoutes ? ' --accept-routes' : '') + (acceptDns ? ' --accept-dns' : ''),
+            expiration: result.preAuthKey.expiration,
+          });
+          await saveLabel(result.preAuthKey.id);
+        }
+        setBulkKeys(minted);
+        setPreAuth(null);
+        toast('success', `${minted.length} pre-auth keys minted — download the CSV now, keys are shown once`);
+      } else {
+        const result = await mintOne();
+        setPreAuth(result);
+        setBulkKeys([]);
+        await saveLabel(result.preAuthKey.id);
+        toast('success', 'Pre-auth key minted — shown once, copy it now');
+      }
       void reload();
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Failed to create pre-auth key');
     } finally {
       setGeneratingKey(false);
     }
+  }
+
+  function downloadBulkCsv() {
+    const rows = [
+      ['id', 'label', 'authkey', 'command', 'expiration'],
+      ...bulkKeys.map((k) => [k.id, keyLabel, k.key, k.command, k.expiration || '']),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'decknexus-preauth-keys.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const command = preAuth
@@ -363,6 +475,44 @@ export default function DecksPage() {
           <h2 id="preauth-h" className="font-mono text-sm font-semibold text-accent-ink flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-accent" aria-hidden /> Pre-Auth Key
           </h2>
+          <Field id="preset" label="Enrollment preset">
+            <select
+              id="preset"
+              defaultValue=""
+              onChange={(e) => {
+                const preset = PRESETS[e.target.value];
+                if (preset) preset.apply();
+              }}
+              className={inputCls}
+            >
+              <option value="">Custom…</option>
+              {Object.entries(PRESETS).map(([value, preset]) => (
+                <option key={value} value={value}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="key-label" label="Key label">
+              <input
+                id="key-label"
+                value={keyLabel}
+                onChange={(e) => setKeyLabel(e.target.value)}
+                placeholder="e.g. office router"
+                className={inputCls}
+              />
+            </Field>
+            <Field id="key-purpose" label="Purpose">
+              <input
+                id="key-purpose"
+                value={keyPurpose}
+                onChange={(e) => setKeyPurpose(e.target.value)}
+                placeholder="What is this key for?"
+                className={inputCls}
+              />
+            </Field>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field id="ttl" label="Lifetime">
               <select id="ttl" value={ttl} onChange={(e) => setTtl(Number(e.target.value))} className={inputCls}>
@@ -423,10 +573,47 @@ export default function DecksPage() {
               --accept-dns
             </label>
           </div>
-          <button type="button" onClick={generatePreAuthKey} disabled={generatingKey} className={btnPrimary}>
-            <Plus className="h-4 w-4" aria-hidden />
-            {generatingKey ? 'Minting Key…' : 'Generate Registration Command'}
-          </button>
+          <div className="flex flex-wrap items-end gap-3">
+            <button type="button" onClick={generatePreAuthKey} disabled={generatingKey} className={btnPrimary}>
+              <Plus className="h-4 w-4" aria-hidden />
+              {generatingKey
+                ? 'Minting Key…'
+                : bulkCount > 1
+                  ? `Mint ${bulkCount} keys`
+                  : 'Generate Registration Command'}
+            </button>
+            <Field id="bulk-count" label="Bulk count">
+              <input
+                id="bulk-count"
+                type="number"
+                min={1}
+                max={25}
+                value={bulkCount}
+                onChange={(e) => setBulkCount(Math.min(25, Math.max(1, Number(e.target.value) || 1)))}
+                className={inputCls + ' !w-24'}
+              />
+            </Field>
+          </div>
+          {bulkKeys.length > 0 && (
+            <div className="rounded-lg bg-obsidian/90 border border-accent/30 p-4 space-y-2">
+              <p className="text-sm text-ink">
+                {bulkKeys.length} keys minted. They are shown once — download the CSV before leaving this page.
+              </p>
+              <button type="button" onClick={downloadBulkCsv} className={btnGhost}>
+                <Download className="h-4 w-4" aria-hidden /> Download keys CSV
+              </button>
+              <ul className="text-xs font-mono text-muted space-y-1">
+                {bulkKeys.map((k) => (
+                  <li key={k.id} className="flex items-center gap-2">
+                    <span className="truncate flex-1">
+                      #{k.id} {k.key.slice(0, 16)}…
+                    </span>
+                    <CopyButton text={k.key} label={`Copy auth key ${k.id} only`} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {preAuth && (
             <div className="rounded-lg bg-obsidian/90 border border-accent/30 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -445,18 +632,30 @@ export default function DecksPage() {
                   )}
                 </p>
               )}
-              {preAuth.qrDataUrl && (
-                <div className="flex justify-center pt-1">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={preAuth.qrDataUrl}
-                    alt="Device registration QR code"
-                    className="rounded-lg border border-accent/30"
-                    width={180}
-                    height={180}
-                  />
+              {preAuth.preAuthKey.key && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono text-muted truncate">
+                      Auth key only: <span className="text-accent-ink">{preAuth.preAuthKey.key.slice(0, 24)}…</span>
+                    </span>
+                    <CopyButton text={preAuth.preAuthKey.key} label="Copy auth key only" />
+                  </div>
+                  {data?.headscalePublicUrl && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-muted truncate">
+                        Login server: <span className="text-accent-ink">{data.headscalePublicUrl}</span>
+                      </span>
+                      <CopyButton text={data.headscalePublicUrl} label="Copy login server" />
+                    </div>
+                  )}
+                  <p className="text-xs text-muted">
+                    On phones: paste login server + auth key separately in the Tailscale app.
+                  </p>
                 </div>
               )}
+              <div className="flex justify-center pt-1">
+                <QrCode text={command} label="Device registration QR code (encodes the command above)" />
+              </div>
             </div>
           )}
           {outstanding.length > 0 && (
@@ -468,6 +667,12 @@ export default function DecksPage() {
                 {outstanding.map((k) => (
                   <li key={k.id} className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted">
                     <span className="text-ink">#{k.id}</span>
+                    {keyLabels.data?.labels[k.id]?.label && (
+                      <span className="text-accent-ink">{keyLabels.data.labels[k.id].label}</span>
+                    )}
+                    {keyLabels.data?.labels[k.id]?.purpose && (
+                      <span className="text-faint">({keyLabels.data.labels[k.id].purpose})</span>
+                    )}
                     {k.reusable && <Badge tone="info">reusable</Badge>}
                     {k.ephemeral && <Badge tone="muted">ephemeral</Badge>}
                     {(k.aclTags || []).map((t) => (
@@ -698,8 +903,10 @@ export default function DecksPage() {
                             <DeviceDrawer
                               node={node}
                               suffix={suffix}
+                              isAdmin={isAdmin}
                               onRename={renameDeck}
                               onExpire={() => nodeAction(node, 'expire')}
+                              onChanged={() => void reload()}
                             />
                           </td>
                         </tr>
@@ -736,8 +943,10 @@ export default function DecksPage() {
                     <DeviceDrawer
                       node={node}
                       suffix={suffix}
+                      isAdmin={isAdmin}
                       onRename={renameDeck}
                       onExpire={() => nodeAction(node, 'expire')}
+                      onChanged={() => void reload()}
                     />
                   )}
                 </div>
@@ -788,6 +997,12 @@ function StatusBadges({ node }: { node: Node }) {
         </span>
       )}
       {isQuarantined(node) && <Badge tone="warn">QUARANTINED</Badge>}
+      {(node.approvedRoutes || []).some((r) => r === '0.0.0.0/0' || r === '::/0') && (
+        <Badge tone="info">EXIT NODE</Badge>
+      )}
+      {typeof window !== 'undefined' && localStorage.getItem('decknexus:this-device-node') === node.id && (
+        <Badge tone="ok">THIS DEVICE</Badge>
+      )}
     </span>
   );
 }
@@ -906,15 +1121,26 @@ function DeviceRow(props: {
 function DeviceDrawer({
   node,
   suffix,
+  isAdmin,
   onRename,
   onExpire,
+  onChanged,
 }: {
   node: Node;
   suffix: string;
+  isAdmin?: boolean;
   onRename: (n: Node, name: string) => Promise<void>;
   onExpire: () => void;
+  onChanged?: () => void;
 }) {
+  const toast = useToast();
   const [name, setName] = useState(node.givenName || node.name);
+  const [tags, setTags] = useState(
+    tagsOf(node)
+      .filter((t) => t !== 'tag:quarantined')
+      .join(', '),
+  );
+  const [busy, setBusy] = useState('');
   const hostname = suffix ? `${node.givenName || node.name}.${suffix.replace(/^\./, '')}` : node.givenName || node.name;
   const routes = routesOf(node);
   const exp = expiryInfo(node.expiry);
@@ -958,6 +1184,22 @@ function DeviceDrawer({
           <dt className="text-faint w-28 shrink-0">Tags</dt>
           <dd className="text-info">{tagsOf(node).join(', ') || '—'}</dd>
         </div>
+        <div className="flex gap-2">
+          <dt className="text-faint w-28 shrink-0">OS</dt>
+          <dd className="text-ink">{[node.os, node.osVersion].filter(Boolean).join(' ') || 'not reported'}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-faint w-28 shrink-0">Client</dt>
+          <dd className="text-ink">{node.clientVersion || 'not reported'}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-faint w-28 shrink-0">Hostname</dt>
+          <dd className="text-ink break-all">{node.hostname || node.name || '—'}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-faint w-28 shrink-0">Endpoint</dt>
+          <dd className="text-ink break-all">{(node.endpoints || []).join(', ') || 'not reported'}</dd>
+        </div>
       </dl>
       <div className="space-y-3">
         <div>
@@ -990,7 +1232,74 @@ function DeviceDrawer({
           <button type="button" onClick={onExpire} className={btnSmall + ' bg-warn/15 text-warn border-warn/35'}>
             Expire key / force re-auth
           </button>
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={async () => {
+              setBusy('expiry');
+              try {
+                await apiFetch(`/api/decks/${node.id}/key-expiry`, {
+                  method: 'POST',
+                  body: JSON.stringify({ disable: true }),
+                });
+                toast('success', 'Key expiry disabled for this device');
+                onChanged?.();
+              } catch (err) {
+                toast('error', err instanceof Error ? err.message : 'Failed to disable key expiry');
+              } finally {
+                setBusy('');
+              }
+            }}
+            className={btnSmall + ' bg-panel-2 text-ink border-border-strong'}
+          >
+            Disable key expiry
+          </button>
         </form>
+        {isAdmin && (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy('tags');
+              try {
+                const list = tags
+                  .split(',')
+                  .map((t) => t.trim())
+                  .filter(Boolean);
+                await apiFetch(`/api/decks/${node.id}/tags`, {
+                  method: 'POST',
+                  body: JSON.stringify({ tags: list }),
+                });
+                toast('success', 'Device tags updated');
+                onChanged?.();
+              } catch (err) {
+                toast('error', err instanceof Error ? err.message : 'Failed to update tags');
+              } finally {
+                setBusy('');
+              }
+            }}
+          >
+            <div className="flex-1 min-w-[160px]">
+              <label htmlFor={`tags-${node.id}`} className="block text-faint mb-1">
+                Edit tags (admin, comma-separated)
+              </label>
+              <input
+                id={`tags-${node.id}`}
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+                placeholder="tag:server, tag:ci"
+                className={inputCls + ' !py-1.5 !min-h-11 text-xs'}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={Boolean(busy)}
+              className={btnSmall + ' bg-info/15 text-info border-info/35'}
+            >
+              Save tags
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
