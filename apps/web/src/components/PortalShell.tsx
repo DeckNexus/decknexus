@@ -5,9 +5,12 @@ import {
   Cpu,
   Globe2,
   Home,
+  Inbox,
   LogOut,
+  MoreHorizontal,
   Route,
   ScrollText,
+  Search,
   Shield,
   Sparkles,
   Terminal,
@@ -20,7 +23,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { SessionUser } from '@/lib/session';
-import { ConfirmProvider, ToastProvider } from './ui';
+import { CommandPalette } from './CommandPalette';
+import { ConfirmProvider, ToastProvider, useDialogTrap } from './ui';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: Home, desc: 'Overview & Setup' },
@@ -31,7 +35,11 @@ const NAV = [
   { href: '/groups', label: 'Groups & ACLs', icon: Users, desc: 'LDAP & Firewall' },
   { href: '/routes', label: 'Routes', icon: Route, desc: 'Exit Nodes & Routes' },
   { href: '/account', label: 'Account', icon: Shield, desc: 'Identity & Policy' },
+  { href: '/inbox', label: 'Approvals & Inbox', icon: Inbox, desc: 'Queue & Notifications' },
 ];
+
+/** Mobile bottom nav: 4 primary + More sheet (Plan II §4.7). */
+const MOBILE_PRIMARY = ['/dashboard', '/decks', '/nexus', '/inbox'];
 
 const ADMIN_NAV = [
   { href: '/users', label: 'Users', icon: UserCog, desc: 'Directory Admin' },
@@ -103,6 +111,43 @@ export function PortalShell({
   const pathname = usePathname();
   const router = useRouter();
   const nav = user.isAdmin ? [...NAV, ...ADMIN_NAV] : NAV;
+  const [counts, setCounts] = useState({ pending: 0, unread: 0 });
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const moreTrapRef = useDialogTrap(moreOpen, () => setMoreOpen(false));
+  const inboxBadge = counts.pending + counts.unread;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is an intentional refresh trigger
+  useEffect(() => {
+    let cancelled = false;
+    async function check() {
+      try {
+        const res = await fetch('/api/inbox/counts');
+        if (!res.ok || cancelled) return;
+        const d = (await res.json()) as { pending?: number; unread?: number };
+        if (!cancelled) setCounts({ pending: d.pending || 0, unread: d.unread || 0 });
+      } catch {
+        /* badge is best-effort */
+      }
+    }
+    void check();
+    const t = setInterval(check, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
@@ -138,6 +183,16 @@ export function PortalShell({
                 </div>
               </div>
             </div>
+            <div className="p-3 pb-0">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="w-full flex items-center gap-2 px-3 py-2.5 min-h-11 rounded-lg border border-border bg-panel-2 text-sm text-faint hover:border-accent/50 cursor-pointer"
+              >
+                <Search className="h-4 w-4" aria-hidden /> Search…
+                <kbd className="ml-auto text-[11px] font-mono border border-border-strong rounded px-1">Ctrl K</kbd>
+              </button>
+            </div>
             <nav aria-label="Portal" className="flex-1 p-3 space-y-1 overflow-y-auto">
               {nav.map((item) => {
                 const active = isActive(item.href);
@@ -154,10 +209,19 @@ export function PortalShell({
                     }`}
                   >
                     <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-faint'}`} aria-hidden />
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium leading-tight">{item.label}</div>
                       <div className="text-xs text-faint">{item.desc}</div>
                     </div>
+                    {item.href === '/inbox' && inboxBadge > 0 && (
+                      <span
+                        role="status"
+                        aria-label={`${inboxBadge} pending or unread`}
+                        className="shrink-0 min-w-6 text-center px-1.5 py-0.5 rounded-full bg-accent text-obsidian text-[11px] font-mono font-bold"
+                      >
+                        {inboxBadge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -196,6 +260,14 @@ export function PortalShell({
               DECK<span className="text-info">NEXUS</span>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Search"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-lg text-ink bg-panel-2 border border-border cursor-pointer"
+              >
+                <Search className="h-4 w-4" aria-hidden />
+              </button>
               <span className="text-xs font-mono text-muted truncate max-w-[140px]">@{user.username}</span>
               <button
                 type="button"
@@ -215,28 +287,87 @@ export function PortalShell({
 
           <nav
             aria-label="Portal"
-            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-panel/95 backdrop-blur-md border-t border-accent/20 overflow-x-auto"
+            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-panel/95 backdrop-blur-md border-t border-accent/20"
           >
             <div className="flex">
-              {nav.map((item) => {
-                const active = isActive(item.href);
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex flex-col items-center gap-0.5 px-3 py-2 min-h-14 min-w-16 flex-1 justify-center text-[11px] font-mono ${
-                      active ? 'text-accent' : 'text-faint'
-                    }`}
-                  >
-                    <Icon className="h-5 w-5" aria-hidden />
-                    {item.label.replace(' & ACLs', '').replace('Sovereign ', '')}
-                  </Link>
-                );
-              })}
+              {nav
+                .filter((item) => MOBILE_PRIMARY.includes(item.href))
+                .map((item) => {
+                  const active = isActive(item.href);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative flex flex-col items-center gap-0.5 px-2 py-2 min-h-14 flex-1 justify-center text-[11px] font-mono ${
+                        active ? 'text-accent' : 'text-faint'
+                      }`}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden />
+                      {item.href === '/inbox' ? 'Inbox' : item.label.replace('My ', '')}
+                      {item.href === '/inbox' && inboxBadge > 0 && (
+                        <span
+                          role="status"
+                          aria-label={`${inboxBadge} pending or unread`}
+                          className="absolute top-1 right-[calc(50%-22px)] min-w-5 text-center px-1 rounded-full bg-accent text-obsidian text-[10px] font-bold"
+                        >
+                          {inboxBadge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              <button
+                type="button"
+                onClick={() => setMoreOpen(true)}
+                aria-haspopup="dialog"
+                className="flex flex-col items-center gap-0.5 px-2 py-2 min-h-14 flex-1 justify-center text-[11px] font-mono text-faint cursor-pointer"
+              >
+                <MoreHorizontal className="h-5 w-5" aria-hidden />
+                More
+              </button>
             </div>
           </nav>
+
+          {moreOpen && (
+            <div className="md:hidden fixed inset-0 z-50 bg-black/70" role="presentation">
+              <div
+                ref={moreTrapRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="More navigation"
+                className="absolute inset-x-0 bottom-0 rounded-t-2xl bg-panel border-t border-border p-4 pb-8 space-y-1 max-h-[85dvh] overflow-y-auto"
+              >
+                <h2 className="font-mono text-sm font-semibold text-ink px-2 pb-2">More</h2>
+                {nav
+                  .filter((item) => !MOBILE_PRIMARY.includes(item.href))
+                  .map((item) => {
+                    const active = isActive(item.href);
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setMoreOpen(false)}
+                        className={`flex items-center gap-3 px-3 py-2.5 min-h-11 rounded-lg border ${
+                          active ? 'bg-accent/10 border-accent/40 text-accent-ink' : 'border-transparent text-muted'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                        <span>
+                          <span className="block text-sm font-medium leading-tight">{item.label}</span>
+                          <span className="block text-xs text-faint">{item.desc}</span>
+                        </span>
+                      </Link>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
         </div>
       </ConfirmProvider>
     </ToastProvider>

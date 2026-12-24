@@ -12,22 +12,22 @@ import { Globe2, Lock, Router, Search, Send, ShieldCheck, Terminal, Unlock } fro
 import { useMemo, useState } from 'react';
 import { DnsPanel } from '@/components/DnsPanel';
 import {
-  ApiError,
   apiFetch,
   Badge,
   btnGhost,
   btnPrimary,
   btnSmall,
   CopyButton,
+  Dialog,
   EmptyState,
   ErrorBanner,
+  Field,
   inputCls,
   labelCls,
   PageHeader,
   panelCls,
   SkeletonRows,
   useApi,
-  useConfirm,
   useToast,
 } from '@/components/ui';
 
@@ -193,7 +193,8 @@ function NetworkCard({
 export default function NexusPage() {
   const { data, loading, error, reload } = useApi<NexusResponse>('/api/nexus');
   const toast = useToast();
-  const confirm = useConfirm();
+  const [reasonFor, setReasonFor] = useState<NetworkEntry | null>(null);
+  const [reason, setReason] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
@@ -224,27 +225,27 @@ export default function NexusPage() {
 
   async function requestAccess(net: NetworkEntry) {
     const key = `${net.nodeName}-${net.prefix}`;
-    const ok = await confirm({
-      title: `Request access to ${net.prefix}?`,
-      body: `An admin will be asked to grant your account access to ${net.prefix} via router ${net.nodeName || 'unknown'}.`,
-      confirmLabel: 'Request access',
-      danger: false,
-    });
-    if (!ok) return;
     setRequestingKey(key);
     try {
-      await apiFetch('/api/nexus/request-access', {
-        method: 'POST',
-        body: JSON.stringify({ prefix: net.prefix, nodeName: net.nodeName }),
-      });
+      const result = await apiFetch<{ stored: boolean; duplicate: boolean; webhookDelivered: boolean }>(
+        '/api/inbox/access-requests',
+        {
+          method: 'POST',
+          body: JSON.stringify({ prefix: net.prefix, nodeName: net.nodeName, reason: reason.trim() || undefined }),
+        },
+      );
+      if (!result.stored) throw new Error('Request was not stored — please retry.');
       setRequested((prev) => new Set(prev).add(key));
-      toast('success', `Access requested for ${net.prefix} — an admin will review it.`);
+      setReasonFor(null);
+      setReason('');
+      toast(
+        'success',
+        result.duplicate
+          ? `You already have a pending request for ${net.prefix}.`
+          : `Access requested for ${net.prefix} — stored in the admin inbox${result.webhookDelivered ? ' and webhook delivered' : ''}.`,
+      );
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        toast('info', 'Request endpoint unavailable — ask an admin to add you to a group with access to this network.');
-      } else {
-        toast('error', err instanceof Error ? err.message : 'Failed to request access');
-      }
+      toast('error', err instanceof Error ? err.message : 'Failed to request access');
     } finally {
       setRequestingKey('');
     }
@@ -383,7 +384,7 @@ export default function NexusPage() {
                     net={net}
                     requested={requested.has(key)}
                     requesting={requestingKey === key}
-                    onRequest={(n) => void requestAccess(n)}
+                    onRequest={(n) => setReasonFor(n)}
                   />
                 );
               })}
@@ -391,6 +392,46 @@ export default function NexusPage() {
           )}
         </>
       ) : null}
+
+      <Dialog open={Boolean(reasonFor)} onClose={() => setReasonFor(null)} label="Request network access">
+        {reasonFor && (
+          <>
+            <h2 className="font-mono text-base font-bold text-ink">Request access to {reasonFor.prefix}?</h2>
+            <p className="text-sm text-muted">
+              An admin reviews stored requests in the Approvals inbox and can add you to the granting group in one
+              click.
+            </p>
+            <Field
+              id="access-reason"
+              label="Reason (optional)"
+              hint="Helps the admin decide — e.g. project, ticket, duration."
+            >
+              <textarea
+                id="access-reason"
+                rows={3}
+                maxLength={500}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className={inputCls}
+                placeholder="Why do you need this network?"
+              />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhost} onClick={() => setReasonFor(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={Boolean(requestingKey)}
+                onClick={() => void requestAccess(reasonFor)}
+              >
+                {requestingKey ? 'Storing…' : 'Request access'}
+              </button>
+            </div>
+          </>
+        )}
+      </Dialog>
 
       <DnsPanel />
     </div>
