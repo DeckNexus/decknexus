@@ -3,14 +3,19 @@
 import { Activity, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  apiFetch,
   Badge,
   btnGhost,
+  btnPrimary,
   EmptyState,
   ErrorBanner,
+  formatDate,
   PageHeader,
   panelCls,
   SkeletonRows,
+  useApi,
   usePolling,
+  useToast,
 } from '@/components/ui';
 
 type Rec = Record<string, unknown>;
@@ -155,6 +160,40 @@ export default function StatusPage() {
   const [error, setError] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const toast = useToast();
+  const extras = useApi<{
+    webhook: {
+      configured: boolean;
+      signed: boolean;
+      lastTest: { at: string; delivered: boolean; status?: number; error?: string } | null;
+    };
+    policySync: string;
+    policyDirty: { since: string; reason: string } | null;
+    version: string;
+    latestRelease: string | null;
+    updateAvailable: boolean | null;
+  }>('/api/status/webhook');
+  const [testing, setTesting] = useState(false);
+
+  async function testWebhook() {
+    setTesting(true);
+    try {
+      const d = await apiFetch<{ ok: boolean; lastTest: { status?: number; error?: string } }>('/api/status/webhook', {
+        method: 'POST',
+      });
+      toast(
+        d.ok ? 'success' : 'error',
+        d.ok
+          ? `Webhook test delivered (HTTP ${d.lastTest.status})`
+          : `Webhook test failed: ${d.lastTest.error || `HTTP ${d.lastTest.status}`}`,
+      );
+      await extras.reload();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Webhook test failed');
+    } finally {
+      setTesting(false);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -331,6 +370,55 @@ export default function StatusPage() {
               </div>
             )}
           </section>
+
+          {extras.data && (
+            <section aria-labelledby="status-extras-heading" className={panelCls + ' space-y-3'}>
+              <h2 id="status-extras-heading" className="font-mono text-base font-bold text-ink">
+                Webhook, policy sync &amp; version
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                {extras.data.webhook.configured ? (
+                  <Badge tone="ok">Webhook configured{extras.data.webhook.signed ? ' (signed)' : ' (unsigned!)'}</Badge>
+                ) : (
+                  <Badge tone="warn">No webhook configured</Badge>
+                )}
+                {extras.data.webhook.lastTest &&
+                  (extras.data.webhook.lastTest.delivered ? (
+                    <Badge tone="ok">Last test delivered {formatDate(extras.data.webhook.lastTest.at)}</Badge>
+                  ) : (
+                    <Badge tone="bad">
+                      Last test failed {formatDate(extras.data.webhook.lastTest.at)}
+                      {extras.data.webhook.lastTest.error ? `: ${extras.data.webhook.lastTest.error}` : ''}
+                    </Badge>
+                  ))}
+                <Badge
+                  tone={extras.data.policySync === 'ok' ? 'ok' : extras.data.policySync === 'dirty' ? 'bad' : 'muted'}
+                >
+                  Policy sync: {extras.data.policySync}
+                </Badge>
+                <Badge tone="muted">Version {extras.data.version}</Badge>
+                {extras.data.updateAvailable === true && (
+                  <Badge tone="warn">Update available: {extras.data.latestRelease}</Badge>
+                )}
+                {extras.data.updateAvailable === false && <Badge tone="ok">Up to date</Badge>}
+                {extras.data.updateAvailable === null && <Badge tone="muted">Update check unavailable</Badge>}
+              </div>
+              {extras.data.policyDirty && (
+                <p role="alert" className="text-sm text-bad">
+                  Policy sync is dirty since {extras.data.policyDirty.since}: {extras.data.policyDirty.reason}. The
+                  reconciler retries automatically; access changes may not be live until it succeeds.
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={testing || !extras.data.webhook.configured}
+                onClick={testWebhook}
+                className={btnPrimary}
+              >
+                {testing ? 'Sending test…' : 'Send webhook test'}
+              </button>
+            </section>
+          )}
 
           {data.config.length > 0 && (
             <section aria-labelledby="status-config-heading" className={panelCls}>
