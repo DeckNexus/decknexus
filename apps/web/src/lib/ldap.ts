@@ -18,6 +18,19 @@ export interface LdapUserRecord {
   displayName: string;
   email?: string;
   groups: string[];
+  /** shadowExpire in the past or pwdAccountLockedTime set (Plan II P1-3). */
+  disabled: boolean;
+}
+
+/** shadowExpire in the past (days since epoch) or pwdAccountLockedTime set. */
+export function isLdapEntryDisabled(shadowExpire: unknown, pwdAccountLockedTime: unknown): boolean {
+  const locked = asStringArray(pwdAccountLockedTime)[0];
+  if (locked) return true;
+  const raw = asStringArray(shadowExpire)[0];
+  if (!raw) return false;
+  const days = Number.parseInt(raw, 10);
+  if (!Number.isFinite(days) || days < 0) return false;
+  return days * 86_400_000 <= Date.now();
 }
 
 export interface LdapGroupRecord {
@@ -192,7 +205,7 @@ export class LdapDirectoryClient {
   }
 
   private createClient(): Client {
-    assertSecureLdapUrl(this.cfg.ldapUrl, this.cfg.allowInsecureLdap);
+    assertSecureLdapUrl(this.cfg.ldapUrl, this.cfg.allowInsecureLdap, this.cfg.ldapStartTls);
     return new Client({
       url: this.cfg.ldapUrl,
       timeout: 8000,
@@ -226,7 +239,7 @@ export class LdapDirectoryClient {
     const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
       scope: 'sub',
       filter: `(uid=${escapeLdapFilterValue(username)})`,
-      attributes: ['uid', 'cn', 'displayName', 'mail'],
+      attributes: ['uid', 'cn', 'displayName', 'mail', 'shadowExpire', 'pwdAccountLockedTime'],
     });
     if (searchEntries.length > 1) {
       throw new Error(`Ambiguous LDAP identity: multiple entries for uid=${username}`);
@@ -246,6 +259,7 @@ export class LdapDirectoryClient {
       displayName: asStringArray(entry.displayName)[0] || asStringArray(entry.cn)[0] || canonicalUsername,
       email: asStringArray(entry.mail)[0],
       groups,
+      disabled: isLdapEntryDisabled(entry.shadowExpire, entry.pwdAccountLockedTime),
     };
   }
 
@@ -277,17 +291,30 @@ export class LdapDirectoryClient {
     } finally {
       await userClient.unbind().catch(() => undefined);
     }
+    // Disabled accounts fail closed even with a correct password. Checked
+    // after the bind so disabled vs wrong-password stays indistinguishable.
+    if (profile.disabled) return null;
     return profile;
   }
 
-  async getUserProfile(rawUsername: string): Promise<LdapUserRecord | null> {
+  /**
+   * Profile lookup. Disabled accounts return null by default (fail-closed
+   * session refresh path); admin flows that must see disabled users
+   * (enable, reset, existence checks) pass allowDisabled.
+   */
+  async getUserProfile(
+    rawUsername: string,
+    opts: { allowDisabled?: boolean } = {},
+  ): Promise<LdapUserRecord | null> {
     const username = assertValidLdapIdent(rawUsername, 'username');
-    return this.withServiceBind(async (client) => {
+    const profile = await this.withServiceBind(async (client) => {
       const entry = await this.findUserEntry(client, username);
       if (!entry) return null;
       const groups = await this.getUserGroupsWithClient(client, username);
       return this.recordFromEntry(entry, username, groups);
     });
+    if (profile?.disabled && !opts.allowDisabled) return null;
+    return profile;
   }
 
   async userExists(rawUsername: string): Promise<boolean> {
