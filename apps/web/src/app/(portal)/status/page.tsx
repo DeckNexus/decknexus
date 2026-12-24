@@ -204,14 +204,14 @@ export default function StatusPage() {
           <>
             <label
               htmlFor="status-auto-refresh"
-              className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-mono text-slate-300"
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-mono text-muted"
             >
               <input
                 id="status-auto-refresh"
                 type="checkbox"
                 checked={autoRefresh}
                 onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="h-4 w-4 accent-cyan-400"
+                className="h-4 w-4 accent-accent"
               />
               Auto-refresh (30s)
             </label>
@@ -233,18 +233,18 @@ export default function StatusPage() {
         </div>
       ) : !data ? (
         <EmptyState>
-          <Activity className="mx-auto mb-3 h-8 w-8 text-slate-300" aria-hidden />
-          <p className="text-slate-300">Status is unavailable right now.</p>
-          <p className="mt-1 text-slate-300">Neither the readiness nor the health endpoint answered.</p>
+          <Activity className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden />
+          <p className="text-muted">Status is unavailable right now.</p>
+          <p className="mt-1 text-muted">Neither the readiness nor the health endpoint answered.</p>
         </EmptyState>
       ) : (
         <>
           <section
             aria-labelledby="status-overall-heading"
-            className={`${panelCls} ${degraded ? 'border-amber-500/50 shadow-[0_0_30px_rgba(245,158,11,0.12)]' : ''}`}
+            className={`${panelCls} ${degraded ? 'border-warn/50 shadow-[0_0_30px_rgba(251,191,36,0.12)]' : ''}`}
           >
             <div className="flex flex-wrap items-center gap-3">
-              <h2 id="status-overall-heading" className="font-mono text-base font-bold text-slate-100">
+              <h2 id="status-overall-heading" className="font-mono text-base font-bold text-ink">
                 Overall
               </h2>
               {data.ok === true && !degraded ? (
@@ -254,15 +254,15 @@ export default function StatusPage() {
               ) : (
                 <Badge tone="muted">{data.status}</Badge>
               )}
-              {data.version && <span className="font-mono text-sm text-slate-300">version {data.version}</span>}
-              {data.commit && <span className="font-mono text-xs text-slate-300">commit {data.commit}</span>}
+              {data.version && <span className="font-mono text-sm text-muted">version {data.version}</span>}
+              {data.commit && <span className="font-mono text-xs text-muted">commit {data.commit}</span>}
             </div>
             {degraded && (
-              <p role="alert" className="mt-3 text-sm text-amber-200">
+              <p role="alert" className="mt-3 text-sm text-warn">
                 One or more dependencies are reporting problems — the portal may be running with reduced functionality.
               </p>
             )}
-            <p className="mt-3 text-xs font-mono text-slate-300">
+            <p className="mt-3 text-xs font-mono text-muted">
               Source: {data.source}
               {lastChecked ? ` · checked ${lastChecked.toLocaleTimeString()}` : ''}
               {data.timestamp ? ` · server time ${data.timestamp}` : ''}
@@ -271,11 +271,11 @@ export default function StatusPage() {
           </section>
 
           <section aria-labelledby="status-deps-heading" className={panelCls}>
-            <h2 id="status-deps-heading" className="font-mono text-base font-bold text-slate-100">
+            <h2 id="status-deps-heading" className="font-mono text-base font-bold text-ink">
               Dependencies
             </h2>
             {data.dependencies.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-300">
+              <p className="mt-3 text-sm text-muted">
                 This endpoint does not report per-dependency checks yet — only the overall status above is available.
               </p>
             ) : (
@@ -283,7 +283,7 @@ export default function StatusPage() {
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <caption className="sr-only">Dependency readiness checks</caption>
                   <thead>
-                    <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
+                    <tr className="border-b border-border font-mono text-xs uppercase tracking-wider text-muted">
                       <th scope="col" className="py-2 pr-4">
                         Dependency
                       </th>
@@ -305,9 +305,9 @@ export default function StatusPage() {
                     {data.dependencies.map((dep) => (
                       <tr
                         key={dep.name}
-                        className={`border-b border-slate-800/60 align-top ${dep.ok === false ? 'bg-rose-500/5' : ''}`}
+                        className={`border-b border-border/60 align-top ${dep.ok === false ? 'bg-bad/5' : ''}`}
                       >
-                        <td className="py-3 pr-4 font-mono text-slate-100">{dep.name}</td>
+                        <td className="py-3 pr-4 font-mono text-ink">{dep.name}</td>
                         <td className="py-3 pr-4">
                           {dep.ok === true ? (
                             <Badge tone="ok">ok</Badge>
@@ -317,11 +317,11 @@ export default function StatusPage() {
                             <Badge tone="muted">unknown</Badge>
                           )}
                         </td>
-                        <td className="py-3 pr-4 font-mono text-slate-200">
+                        <td className="py-3 pr-4 font-mono text-ink">
                           {dep.latencyMs !== null ? `${Math.round(dep.latencyMs)} ms` : '—'}
                         </td>
-                        <td className="py-3 pr-4 font-mono text-slate-300">{dep.version || '—'}</td>
-                        <td className={`break-all py-3 ${dep.ok === false ? 'text-rose-200' : 'text-slate-300'}`}>
+                        <td className="py-3 pr-4 font-mono text-muted">{dep.version || '—'}</td>
+                        <td className={`break-all py-3 ${dep.ok === false ? 'text-bad' : 'text-muted'}`}>
                           {dep.detail || '—'}
                         </td>
                       </tr>
@@ -334,17 +334,17 @@ export default function StatusPage() {
 
           {data.config.length > 0 && (
             <section aria-labelledby="status-config-heading" className={panelCls}>
-              <h2 id="status-config-heading" className="font-mono text-base font-bold text-slate-100">
+              <h2 id="status-config-heading" className="font-mono text-base font-bold text-ink">
                 Configuration summary
               </h2>
               <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
                 {data.config.map(([key, value]) => (
                   <div
                     key={key}
-                    className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800/60 pb-2"
+                    className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2"
                   >
-                    <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">{key}</dt>
-                    <dd className="break-all font-mono text-sm text-slate-100">{value}</dd>
+                    <dt className="font-mono text-xs uppercase tracking-wider text-muted">{key}</dt>
+                    <dd className="break-all font-mono text-sm text-ink">{value}</dd>
                   </div>
                 ))}
               </dl>

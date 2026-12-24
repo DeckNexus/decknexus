@@ -101,13 +101,11 @@ function NetworkCard({
 
   return (
     <article
-      className={`rounded-xl p-5 border space-y-3 ${
-        granted ? 'bg-emerald-950/15 border-emerald-500/35' : 'bg-[#0a0f1d]/90 border-slate-800'
-      }`}
+      className={`rounded-xl p-5 border space-y-3 ${granted ? 'bg-ok/15 border-ok/35' : 'bg-panel/90 border-border'}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-mono text-base font-bold text-slate-100 break-all">
-          <Globe2 className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />
+        <h2 className="flex items-center gap-2 font-mono text-base font-bold text-ink break-all">
+          <Globe2 className="h-4 w-4 shrink-0 text-accent" aria-hidden />
           {net.prefix}
         </h2>
         {granted ? (
@@ -121,59 +119,59 @@ function NetworkCard({
         )}
       </div>
 
-      <dl className="space-y-1.5 text-sm text-slate-300">
+      <dl className="space-y-1.5 text-sm text-muted">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <dt className="font-mono text-xs uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-            <Router className="h-3.5 w-3.5 text-cyan-400" aria-hidden /> Router
+          <dt className="font-mono text-xs uppercase tracking-wider text-muted flex items-center gap-1.5">
+            <Router className="h-3.5 w-3.5 text-accent" aria-hidden /> Router
           </dt>
-          <dd className="font-mono text-slate-100">{net.nodeName || 'unknown'}</dd>
+          <dd className="font-mono text-ink">{net.nodeName || 'unknown'}</dd>
           {online !== null && (online ? <Badge tone="ok">online</Badge> : <Badge tone="bad">offline</Badge>)}
           {typeof net.owner === 'string' && net.owner && (
-            <dd className="text-slate-300">
-              owner <span className="font-mono text-slate-100">{net.owner}</span>
+            <dd className="text-muted">
+              owner <span className="font-mono text-ink">{net.owner}</span>
             </dd>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">Route</dt>
+          <dt className="font-mono text-xs uppercase tracking-wider text-muted">Route</dt>
           <dd>{net.enabled ? <Badge tone="ok">enabled</Badge> : <Badge tone="warn">pending approval</Badge>}</dd>
         </div>
         {granted && grantedBy.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">Granted via</dt>
-            <dd className="font-mono text-emerald-200">{grantedBy.join(', ')}</dd>
+            <dt className="font-mono text-xs uppercase tracking-wider text-muted">Granted via</dt>
+            <dd className="font-mono text-ok">{grantedBy.join(', ')}</dd>
           </div>
         )}
         {granted && ports.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <dt className="font-mono text-xs uppercase tracking-wider text-slate-300">Ports</dt>
-            <dd className="font-mono text-slate-100">{ports.join(', ')}</dd>
+            <dt className="font-mono text-xs uppercase tracking-wider text-muted">Ports</dt>
+            <dd className="font-mono text-ink">{ports.join(', ')}</dd>
           </div>
         )}
       </dl>
 
       {granted ? (
         <div className="space-y-1.5">
-          <p className="text-xs font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-            <Terminal className="h-3.5 w-3.5 text-emerald-400" aria-hidden /> Try it
+          <p className="text-xs font-mono uppercase tracking-wider text-muted flex items-center gap-1.5">
+            <Terminal className="h-3.5 w-3.5 text-ok" aria-hidden /> Try it
           </p>
-          <div className="flex items-start justify-between gap-2 rounded-lg bg-slate-950 border border-slate-800 px-3 py-2">
-            <pre className="text-xs font-mono text-emerald-200 whitespace-pre-wrap break-all">{usage}</pre>
+          <div className="flex items-start justify-between gap-2 rounded-lg bg-obsidian border border-border px-3 py-2">
+            <pre className="text-xs font-mono text-ok whitespace-pre-wrap break-all">{usage}</pre>
             <CopyButton text={usage} label={`Copy usage example for ${net.prefix}`} />
           </div>
-          <p className="text-xs text-slate-300">
+          <p className="text-xs text-muted">
             Example host in this subnet — substitute a real host. Make sure your client accepts routes (
-            <code className="font-mono text-slate-100">tailscale set --accept-routes=true</code>).
+            <code className="font-mono text-ink">tailscale set --accept-routes=true</code>).
           </p>
           {!net.enabled && (
-            <p className="text-xs text-amber-200">
+            <p className="text-xs text-warn">
               Access is granted, but the route is still pending approval, so traffic will not flow yet.
             </p>
           )}
         </div>
       ) : (
         <div className="space-y-2">
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-muted">
             You are not in a group with access to this network. Request access and an admin can add you to the right
             group.
           </p>
@@ -267,20 +265,20 @@ export default function NexusPage() {
 
       <section aria-label="Your groups" className={panelCls}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-mono text-slate-300 mr-1 flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-cyan-400" aria-hidden /> Your LDAP groups:
+          <span className="text-sm text-muted mr-1 flex items-center gap-1.5">
+            <ShieldCheck className="h-4 w-4 text-accent" aria-hidden /> Your LDAP groups:
           </span>
           {loading && !data ? (
-            <span className="text-sm font-mono text-slate-300">Loading…</span>
+            <span className="text-sm text-muted">Loading…</span>
           ) : groups.length === 0 ? (
-            <span className="text-sm font-mono text-slate-300">
+            <span className="text-sm text-muted">
               None assigned — ask an admin to add you to a group to unlock networks below.
             </span>
           ) : (
             groups.map((g) => (
               <span
                 key={g}
-                className="px-2.5 py-1 rounded-full text-xs font-mono bg-violet-500/15 text-violet-200 border border-violet-500/35"
+                className="px-2.5 py-1 rounded-full text-xs font-mono bg-info/15 text-info border border-info/35"
               >
                 group:{g}
               </span>
@@ -314,8 +312,8 @@ export default function NexusPage() {
                     btnSmall +
                     ' min-h-11 px-3.5 ' +
                     (filter === btn.value
-                      ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                      : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-400/50')
+                      ? 'bg-accent/20 border-accent/60 text-accent-ink'
+                      : 'bg-panel-2 border-border-strong text-ink hover:border-accent/50')
                   }
                 >
                   {btn.label} ({btn.count})
@@ -328,7 +326,7 @@ export default function NexusPage() {
               </label>
               <div className="relative">
                 <Search
-                  className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="h-4 w-4 text-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden
                 />
                 <input
@@ -343,7 +341,7 @@ export default function NexusPage() {
             </div>
           </div>
 
-          <p aria-live="polite" className="text-sm font-mono text-slate-300">
+          <p aria-live="polite" className="text-sm text-muted">
             Showing {visible.length} of {networks.length} network{networks.length === 1 ? '' : 's'}
             {search.trim() ? ` matching “${search.trim()}”` : ''}.
           </p>

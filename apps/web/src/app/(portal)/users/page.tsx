@@ -213,9 +213,9 @@ export default function UsersPage() {
         </div>
       ) : unavailable ? (
         <EmptyState>
-          <UsersIcon className="mx-auto mb-3 h-8 w-8 text-slate-300" aria-hidden />
-          <p className="text-slate-300">User administration API unavailable yet.</p>
-          <p className="mt-1 text-slate-300">
+          <UsersIcon className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden />
+          <p className="text-muted">User administration API unavailable yet.</p>
+          <p className="mt-1 text-muted">
             Accounts, invites, and resets will appear here once the backend endpoint lands.
           </p>
           <button type="button" onClick={() => void load()} className={`${btnGhost} mt-4`}>
@@ -225,10 +225,10 @@ export default function UsersPage() {
       ) : users ? (
         <>
           <section aria-labelledby="users-invite-heading" className={panelCls}>
-            <h2 id="users-invite-heading" className="font-mono text-base font-bold text-slate-100">
+            <h2 id="users-invite-heading" className="font-mono text-base font-bold text-ink">
               Invite by link
             </h2>
-            <p className="mt-1 text-sm text-slate-300">
+            <p className="mt-1 text-sm text-muted">
               Create a single-use invite link for a new username. It is delivered via the configured webhook (if any)
               and shown here once to share directly.
             </p>
@@ -266,9 +266,9 @@ export default function UsersPage() {
               </button>
             </form>
             {shareLink && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2.5">
-                <span className="text-xs font-mono text-cyan-200">{shareLink.label}:</span>
-                <code className="min-w-0 flex-1 break-all font-mono text-xs text-slate-100">{shareLink.link}</code>
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3.5 py-2.5">
+                <span className="text-xs font-mono text-accent-ink">{shareLink.label}:</span>
+                <code className="min-w-0 flex-1 break-all font-mono text-xs text-ink">{shareLink.link}</code>
                 <CopyButton text={shareLink.link} label={`Copy ${shareLink.label}`} />
               </div>
             )}
@@ -276,9 +276,9 @@ export default function UsersPage() {
 
           <section aria-labelledby="users-list-heading" className={panelCls}>
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 id="users-list-heading" className="font-mono text-base font-bold text-slate-100">
+              <h2 id="users-list-heading" className="font-mono text-base font-bold text-ink">
                 Accounts{' '}
-                <span className="text-slate-300">
+                <span className="text-muted">
                   ({filtered.length}
                   {query.trim() ? ` of ${users.length}` : ''})
                 </span>
@@ -287,7 +287,7 @@ export default function UsersPage() {
                 <Field id="users-search" label="Search users">
                   <div className="relative">
                     <Search
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300"
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                       aria-hidden
                     />
                     <input
@@ -304,15 +304,15 @@ export default function UsersPage() {
             </div>
 
             {users.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-300">No user accounts found in the directory yet.</p>
+              <p className="mt-4 text-sm text-muted">No user accounts found in the directory yet.</p>
             ) : filtered.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-300">No users match “{query.trim()}”.</p>
+              <p className="mt-4 text-sm text-muted">No users match “{query.trim()}”.</p>
             ) : (
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[820px] text-left text-sm">
                   <caption className="sr-only">Portal user accounts</caption>
                   <thead>
-                    <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
+                    <tr className="border-b border-border font-mono text-xs uppercase tracking-wider text-muted">
                       <th scope="col" className="py-2 pr-4">
                         User
                       </th>
@@ -337,13 +337,13 @@ export default function UsersPage() {
                     {filtered.map((user) => {
                       const rowBusy = busy.startsWith(`${user.username}:`);
                       return (
-                        <tr key={user.username} className="border-b border-slate-800/60 align-top">
+                        <tr key={user.username} className="border-b border-border/60 align-top">
                           <td className="py-3 pr-4">
-                            <p className="font-mono text-slate-100">{user.username}</p>
+                            <p className="font-mono text-ink">{user.username}</p>
                             {user.displayName !== user.username && (
-                              <p className="text-xs text-slate-300">{user.displayName}</p>
+                              <p className="text-xs text-muted">{user.displayName}</p>
                             )}
-                            {user.email && <p className="text-xs text-slate-300">{user.email}</p>}
+                            {user.email && <p className="text-xs text-muted">{user.email}</p>}
                           </td>
                           <td className="py-3 pr-4">
                             {user.groups.length ? (
@@ -355,11 +355,11 @@ export default function UsersPage() {
                                 ))}
                               </span>
                             ) : (
-                              <span className="text-slate-300">—</span>
+                              <span className="text-muted">—</span>
                             )}
                           </td>
-                          <td className="py-3 pr-4 font-mono text-slate-200">{user.deviceCount ?? '—'}</td>
-                          <td className="py-3 pr-4 text-slate-300" title={formatDate(user.lastSeen)}>
+                          <td className="py-3 pr-4 font-mono text-ink">{user.deviceCount ?? '—'}</td>
+                          <td className="py-3 pr-4 text-muted" title={formatDate(user.lastSeen)}>
                             {relativeTime(user.lastSeen)}
                           </td>
                           <td className="py-3 pr-4">
@@ -372,7 +372,7 @@ export default function UsersPage() {
                                   type="button"
                                   disabled={rowBusy}
                                   onClick={() => void userAction(user, 'enable')}
-                                  className={`${btnSmall} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}
+                                  className={`${btnSmall} border-ok/40 bg-ok/10 text-ok hover:bg-ok/20`}
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
                                   {busy === `${user.username}:enable` ? 'Enabling…' : 'Enable'}
@@ -382,7 +382,7 @@ export default function UsersPage() {
                                   type="button"
                                   disabled={rowBusy}
                                   onClick={() => void userAction(user, 'disable')}
-                                  className={`${btnSmall} border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}
+                                  className={`${btnSmall} border-bad/40 bg-bad/10 text-bad hover:bg-bad/20`}
                                 >
                                   <Ban className="h-3.5 w-3.5" aria-hidden />
                                   {busy === `${user.username}:disable` ? 'Disabling…' : 'Disable'}
@@ -392,7 +392,7 @@ export default function UsersPage() {
                                 type="button"
                                 disabled={rowBusy}
                                 onClick={() => void userAction(user, 'reset-password')}
-                                className={`${btnSmall} border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400/50`}
+                                className={`${btnSmall} border-border-strong bg-panel-2 text-ink hover:border-accent/50`}
                               >
                                 <KeyRound className="h-3.5 w-3.5" aria-hidden />
                                 {busy === `${user.username}:reset-password` ? 'Resetting…' : 'Reset password'}

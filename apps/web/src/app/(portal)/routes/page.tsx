@@ -152,9 +152,9 @@ export default function RoutesPage() {
         </div>
       ) : unavailable ? (
         <EmptyState>
-          <RouteIcon className="mx-auto mb-3 h-8 w-8 text-slate-300" aria-hidden />
-          <p className="text-slate-300">Route approval API unavailable yet.</p>
-          <p className="mt-1 text-slate-300">
+          <RouteIcon className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden />
+          <p className="text-muted">Route approval API unavailable yet.</p>
+          <p className="mt-1 text-muted">
             Pending subnet routes and exit nodes will appear here once the backend endpoint lands.
           </p>
           <button type="button" onClick={() => void load()} className={`${btnGhost} mt-4`}>
@@ -164,12 +164,12 @@ export default function RoutesPage() {
       ) : data ? (
         <>
           <section aria-labelledby="routes-pending-heading" className={panelCls}>
-            <h2 id="routes-pending-heading" className="font-mono text-base font-bold text-slate-100">
+            <h2 id="routes-pending-heading" className="font-mono text-base font-bold text-ink">
               {data.isAdmin ? 'Pending approvals' : 'Your pending routes'}{' '}
-              <span className="text-slate-300">({data.pending.length})</span>
+              <span className="text-muted">({data.pending.length})</span>
             </h2>
             {data.pending.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-300">
+              <p className="mt-3 text-sm text-muted">
                 {data.isAdmin
                   ? 'Nothing waiting — no subnet routes or exit nodes need approval right now.'
                   : 'None of your devices have routes awaiting approval.'}
@@ -179,7 +179,7 @@ export default function RoutesPage() {
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <caption className="sr-only">Subnet routes and exit nodes awaiting approval</caption>
                   <thead>
-                    <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
+                    <tr className="border-b border-border font-mono text-xs uppercase tracking-wider text-muted">
                       <th scope="col" className="py-2 pr-4">
                         Node
                       </th>
@@ -205,10 +205,10 @@ export default function RoutesPage() {
                       const rejectKey = `${entry.nodeId}:${entry.prefix}:reject`;
                       const rowBusy = busy === approveKey || busy === rejectKey;
                       return (
-                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-slate-800/60">
-                          <td className="py-3 pr-4 font-mono text-slate-100">{entry.nodeName}</td>
-                          <td className="py-3 pr-4 text-slate-300">{entry.owner || '—'}</td>
-                          <td className="py-3 pr-4 font-mono text-slate-200">{entry.prefix || '—'}</td>
+                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-border/60">
+                          <td className="py-3 pr-4 font-mono text-ink">{entry.nodeName}</td>
+                          <td className="py-3 pr-4 text-muted">{entry.owner || '—'}</td>
+                          <td className="py-3 pr-4 font-mono text-ink">{entry.prefix || '—'}</td>
                           <td className="py-3 pr-4">
                             {isExitPrefix(entry.prefix) ? (
                               <Badge tone="warn">exit node</Badge>
@@ -223,7 +223,7 @@ export default function RoutesPage() {
                                   type="button"
                                   disabled={rowBusy || !entry.nodeId}
                                   onClick={() => void decide(entry, 'approve')}
-                                  className={`${btnSmall} border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}
+                                  className={`${btnSmall} border-ok/40 bg-ok/10 text-ok hover:bg-ok/20`}
                                 >
                                   <Check className="h-3.5 w-3.5" aria-hidden />
                                   {busy === approveKey ? 'Approving…' : 'Approve'}
@@ -232,7 +232,7 @@ export default function RoutesPage() {
                                   type="button"
                                   disabled={rowBusy || !entry.nodeId}
                                   onClick={() => void decide(entry, 'reject')}
-                                  className={`${btnSmall} border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}
+                                  className={`${btnSmall} border-bad/40 bg-bad/10 text-bad hover:bg-bad/20`}
                                 >
                                   <X className="h-3.5 w-3.5" aria-hidden />
                                   {busy === rejectKey ? 'Rejecting…' : 'Reject'}
@@ -250,13 +250,13 @@ export default function RoutesPage() {
           </section>
 
           <section aria-labelledby="routes-exit-heading" className={panelCls}>
-            <h2 id="routes-exit-heading" className="font-mono text-base font-bold text-slate-100">
-              Exit nodes <span className="text-slate-300">({data.exitNodes.length})</span>
+            <h2 id="routes-exit-heading" className="font-mono text-base font-bold text-ink">
+              Exit nodes <span className="text-muted">({data.exitNodes.length})</span>
             </h2>
             {data.exitNodes.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-300">
-                No exit nodes are available. A device advertising{' '}
-                <code className="font-mono text-slate-200">0.0.0.0/0</code> will show up here once approved.
+              <p className="mt-3 text-sm text-muted">
+                No exit nodes are available. A device advertising <code className="font-mono text-ink">0.0.0.0/0</code>{' '}
+                will show up here once approved.
               </p>
             ) : (
               <ul className="mt-4 space-y-3">
@@ -265,22 +265,22 @@ export default function RoutesPage() {
                   return (
                     <li
                       key={node.nodeId || node.nodeName}
-                      className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3"
+                      className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-obsidian/60 px-4 py-3"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-2 font-mono text-sm text-slate-100">
+                        <p className="flex flex-wrap items-center gap-2 font-mono text-sm text-ink">
                           {node.nodeName}
                           {node.online === true && <Badge tone="ok">online</Badge>}
                           {node.online === false && <Badge tone="bad">offline</Badge>}
                           {node.online === undefined && <Badge tone="muted">unknown</Badge>}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-300">
+                        <p className="mt-0.5 text-xs text-muted">
                           Owner: {node.owner || '—'}
                           {node.prefix ? ` · ${node.prefix}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <code className="break-all rounded bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-cyan-200">
+                        <code className="break-all rounded bg-panel-2 px-2.5 py-1.5 font-mono text-xs text-accent-ink">
                           {snippet}
                         </code>
                         <CopyButton text={snippet} label={`Copy exit-node command for ${node.nodeName}`} />
@@ -294,17 +294,17 @@ export default function RoutesPage() {
 
           {data.approved !== null && (
             <section aria-labelledby="routes-approved-heading" className={panelCls}>
-              <h2 id="routes-approved-heading" className="font-mono text-base font-bold text-slate-100">
-                Approved routes <span className="text-slate-300">({data.approved.length})</span>
+              <h2 id="routes-approved-heading" className="font-mono text-base font-bold text-ink">
+                Approved routes <span className="text-muted">({data.approved.length})</span>
               </h2>
               {data.approved.length === 0 ? (
-                <p className="mt-3 text-sm text-slate-300">No routes have been approved yet.</p>
+                <p className="mt-3 text-sm text-muted">No routes have been approved yet.</p>
               ) : (
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full min-w-[560px] text-left text-sm">
                     <caption className="sr-only">Approved subnet routes and exit nodes</caption>
                     <thead>
-                      <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
+                      <tr className="border-b border-border font-mono text-xs uppercase tracking-wider text-muted">
                         <th scope="col" className="py-2 pr-4">
                           Node
                         </th>
@@ -321,10 +321,10 @@ export default function RoutesPage() {
                     </thead>
                     <tbody>
                       {data.approved.map((entry) => (
-                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-slate-800/60">
-                          <td className="py-3 pr-4 font-mono text-slate-100">{entry.nodeName}</td>
-                          <td className="py-3 pr-4 text-slate-300">{entry.owner || '—'}</td>
-                          <td className="py-3 pr-4 font-mono text-slate-200">{entry.prefix || '—'}</td>
+                        <tr key={`${entry.nodeId}-${entry.prefix}`} className="border-b border-border/60">
+                          <td className="py-3 pr-4 font-mono text-ink">{entry.nodeName}</td>
+                          <td className="py-3 pr-4 text-muted">{entry.owner || '—'}</td>
+                          <td className="py-3 pr-4 font-mono text-ink">{entry.prefix || '—'}</td>
                           <td className="py-3">
                             {isExitPrefix(entry.prefix) ? (
                               <Badge tone="warn">exit node</Badge>

@@ -106,8 +106,8 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
   const command = minted ? `${minted.command} --accept-routes --accept-dns` : '';
 
   return (
-    <section className={panelCls + ' border-cyan-500/25 space-y-4'} aria-labelledby="onboard-h">
-      <h2 id="onboard-h" className="font-mono text-sm font-semibold text-cyan-200">
+    <section className={panelCls + ' border-accent/25 space-y-4'} aria-labelledby="onboard-h">
+      <h2 id="onboard-h" className="font-mono text-sm font-semibold text-accent-ink">
         Connect a device — guided setup
       </h2>
       <ol className="flex flex-wrap gap-2 text-xs font-mono" aria-label="Setup progress">
@@ -115,7 +115,7 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
           <li
             key={label}
             aria-current={step === i + 1 ? 'step' : undefined}
-            className={`px-2.5 py-1 rounded-full border ${step >= i + 1 ? 'border-cyan-400/50 text-cyan-200 bg-cyan-500/10' : 'border-slate-700 text-slate-400'}`}
+            className={`px-2.5 py-1 rounded-full border ${step >= i + 1 ? 'border-accent/50 text-accent-ink bg-accent/10' : 'border-border-strong text-faint'}`}
           >
             {i + 1}. {label}
           </li>
@@ -145,15 +145,15 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
       )}
 
       {step === 2 && (
-        <div className="space-y-3 text-sm text-slate-200">
+        <div className="space-y-3 text-sm text-ink">
           <p>
             Install the Tailscale client on your {guide.label} device:{' '}
-            <a href={guide.href} target="_blank" rel="noreferrer" className="text-cyan-300 underline">
+            <a href={guide.href} target="_blank" rel="noreferrer" className="text-accent underline">
               tailscale.com/download
             </a>
           </p>
-          <div className="flex items-center gap-2 rounded-lg bg-slate-950 border border-slate-800 p-3">
-            <code className="text-xs text-cyan-200 break-all flex-1">{guide.install}</code>
+          <div className="flex items-center gap-2 rounded-lg bg-obsidian border border-border p-3">
+            <code className="text-xs text-accent-ink break-all flex-1">{guide.install}</code>
             <CopyButton text={guide.install} label="Copy install instructions" />
           </div>
           <button type="button" className={btnPrimary} disabled={minting} onClick={mint}>
@@ -166,18 +166,18 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
       {step === 3 && minted && (
         <div className="space-y-3">
           {joinedName ? (
-            <p role="status" className="flex items-center gap-2 text-emerald-300 font-mono text-sm">
+            <p role="status" className="flex items-center gap-2 text-ok font-mono text-sm">
               <CheckCircle2 className="h-5 w-5" aria-hidden />
               {joinedName} is on the mesh. Setup complete — see it under My Decks.
             </p>
           ) : (
             <>
-              <p className="text-sm text-slate-200">
+              <p className="text-sm text-ink">
                 Run this on the device (or scan the QR), then keep this page open — we&apos;ll detect the join
                 automatically.
               </p>
-              <div className="flex items-center gap-2 rounded-lg bg-slate-950 border border-cyan-500/30 p-3">
-                <code className="text-xs text-cyan-200 break-all flex-1">{command}</code>
+              <div className="flex items-center gap-2 rounded-lg bg-obsidian border border-accent/30 p-3">
+                <code className="text-xs text-accent-ink break-all flex-1">{command}</code>
                 <CopyButton text={command} label="Copy join command" />
               </div>
               {minted.qrDataUrl && (
@@ -187,14 +187,14 @@ export function OnboardingWizard({ onJoined }: { onJoined?: () => void }) {
                   alt="Join QR code"
                   width={180}
                   height={180}
-                  className="rounded-lg border border-cyan-500/30"
+                  className="rounded-lg border border-accent/30"
                 />
               )}
-              <p className="flex items-center gap-2 text-xs font-mono text-slate-300" aria-live="polite">
-                <Loader2 className="h-4 w-4 animate-spin text-cyan-300" aria-hidden />
+              <p className="flex items-center gap-2 text-xs font-mono text-muted" aria-live="polite">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden />
                 Waiting for device to join…
                 {countdown !== null && countdown > 0 && <span>key expires in {formatCountdown(countdown)}</span>}
-                {countdown === 0 && <span className="text-rose-300">key expired — go back and mint a new one</span>}
+                {countdown === 0 && <span className="text-bad">key expired — go back and mint a new one</span>}
               </p>
             </>
           )}

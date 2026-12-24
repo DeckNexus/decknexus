@@ -344,7 +344,7 @@ function MemberAdder({
               id={listId}
               role="listbox"
               aria-label={`User suggestions for ${cn}`}
-              className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-slate-700 bg-[#0a0f1d] shadow-lg"
+              className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-border-strong bg-panel shadow-lg"
             >
               {suggestions.map((suggestion, i) => (
                 <button
@@ -356,13 +356,13 @@ function MemberAdder({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(suggestion)}
                   onMouseEnter={() => setHighlight(i)}
-                  className={`flex w-full min-h-11 flex-wrap items-center gap-x-2 px-3 py-2 text-left text-sm font-mono cursor-pointer ${
-                    i === highlight ? 'bg-cyan-500/15 text-cyan-100' : 'text-slate-200'
+                  className={`flex w-full min-h-11 flex-wrap items-center gap-x-2 px-3 py-2 text-left text-sm cursor-pointer ${
+                    i === highlight ? 'bg-accent/15 text-accent-ink' : 'text-ink'
                   }`}
                 >
                   <span>{suggestion.username}</span>
                   {(suggestion.displayName || suggestion.email) && (
-                    <span className="text-xs text-slate-300">{suggestion.displayName || suggestion.email}</span>
+                    <span className="text-xs text-muted">{suggestion.displayName || suggestion.email}</span>
                   )}
                 </button>
               ))}
@@ -374,7 +374,7 @@ function MemberAdder({
         </button>
       </div>
       {typeaheadDown && (
-        <p className="text-xs text-slate-300">User lookup unavailable — type the exact LDAP username and press Add.</p>
+        <p className="text-xs text-muted">User lookup unavailable — type the exact LDAP username and press Add.</p>
       )}
     </div>
   );
@@ -586,11 +586,11 @@ function GroupCard({
     <article className={`${panelCls} space-y-4`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="font-mono text-base font-bold text-cyan-200 flex items-center gap-2 break-all">
-            <Users className="h-4 w-4 shrink-0 text-violet-400" aria-hidden />
+          <h2 className="font-mono text-base font-bold text-accent-ink flex items-center gap-2 break-all">
+            <Users className="h-4 w-4 shrink-0 text-info" aria-hidden />
             {group.cn}
           </h2>
-          {group.description && <p className="text-sm text-slate-300 mt-0.5">{group.description}</p>}
+          {group.description && <p className="text-sm text-muted mt-0.5">{group.description}</p>}
         </div>
         <div className="flex items-center gap-2">
           {group.gidNumber !== undefined && group.gidNumber !== '' && <Badge tone="muted">GID {group.gidNumber}</Badge>}
@@ -599,7 +599,7 @@ function GroupCard({
               type="button"
               disabled={busy !== ''}
               onClick={() => void deleteGroup()}
-              className={`${btnSmall} min-h-11 bg-rose-500/10 border-rose-500/40 text-rose-200 hover:bg-rose-500/20`}
+              className={`${btnSmall} min-h-11 bg-bad/10 border-bad/40 text-bad hover:bg-bad/20`}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden /> Delete group
             </button>
@@ -608,15 +608,15 @@ function GroupCard({
       </div>
 
       <section aria-label={`Members of ${group.cn}`} className="space-y-2">
-        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300">Members ({group.members.length})</h3>
+        <h3 className="text-xs font-mono uppercase tracking-wider text-muted">Members ({group.members.length})</h3>
         {group.members.length === 0 ? (
-          <p className="text-sm text-slate-300">No members yet.</p>
+          <p className="text-sm text-muted">No members yet.</p>
         ) : (
           <ul className="flex flex-wrap gap-1.5">
             {group.members.map((member) => (
               <li
                 key={member}
-                className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs font-mono bg-slate-900 border border-slate-700 text-slate-100"
+                className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs font-mono bg-panel-2 border border-border-strong text-ink"
               >
                 {member}
                 {canManage && (
@@ -626,7 +626,7 @@ function GroupCard({
                     onClick={() => void removeMember(member)}
                     aria-label={`Remove ${member} from ${group.cn}`}
                     title={`Remove ${member}`}
-                    className="inline-flex items-center justify-center min-h-9 min-w-9 rounded-full text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-rose-300"
+                    className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full text-bad hover:bg-bad/15 hover:text-bad disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-bad"
                   >
                     <UserMinus className="h-3.5 w-3.5" aria-hidden />
                   </button>
@@ -638,18 +638,15 @@ function GroupCard({
         {canManage && <MemberAdder cn={group.cn} members={group.members} busy={busy !== ''} onAdd={addMember} />}
       </section>
 
-      <section
-        aria-label={`Authorized destinations for ${group.cn}`}
-        className="pt-3 border-t border-slate-800 space-y-3"
-      >
-        <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-          <Shield className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
+      <section aria-label={`Authorized destinations for ${group.cn}`} className="pt-3 border-t border-border space-y-3">
+        <h3 className="text-xs font-mono uppercase tracking-wider text-muted flex items-center gap-1.5">
+          <Shield className="h-3.5 w-3.5 text-ok" aria-hidden />
           Authorized destinations / tags (Headscale ACL)
           {dirty && <Badge tone="warn">unsaved changes</Badge>}
         </h3>
 
         {rows.length === 0 ? (
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-muted">
             No destinations — this group grants no network access.
             {canManage ? ' Add a row to grant access.' : ''}
           </p>
@@ -675,7 +672,7 @@ function GroupCard({
                         placeholder="10.11.5.0/24, tag:server, autogroup:member, *"
                         aria-invalid={Boolean(errors.destination)}
                         aria-describedby={errors.destination ? `${destId}-error` : undefined}
-                        className={`${inputCls} ${errors.destination ? 'border-rose-500/70' : ''}`}
+                        className={`${inputCls} ${errors.destination ? 'border-bad/70' : ''}`}
                       />
                     </div>
                     <div className="flex-1 min-w-[130px]">
@@ -691,7 +688,7 @@ function GroupCard({
                         placeholder="*, 443, 8000-8010"
                         aria-invalid={Boolean(errors.ports)}
                         aria-describedby={errors.ports ? `${portsId}-error` : undefined}
-                        className={`${inputCls} ${errors.ports ? 'border-rose-500/70' : ''}`}
+                        className={`${inputCls} ${errors.ports ? 'border-bad/70' : ''}`}
                       />
                     </div>
                     {canManage && (
@@ -700,19 +697,19 @@ function GroupCard({
                         disabled={busy !== ''}
                         onClick={() => removeRow(row.id)}
                         aria-label={`Remove destination row ${index + 1} (${row.destination || 'empty'}) from ${group.cn}`}
-                        className={`${btnSmall} min-h-11 bg-slate-900 border-slate-700 text-rose-200 hover:border-rose-400/60`}
+                        className={`${btnSmall} min-h-11 bg-panel-2 border-border-strong text-bad hover:border-bad/60`}
                       >
                         <X className="h-3.5 w-3.5" aria-hidden /> Remove
                       </button>
                     )}
                   </div>
                   {errors.destination && (
-                    <p id={`${destId}-error`} role="alert" className="text-xs font-mono text-rose-300">
+                    <p id={`${destId}-error`} role="alert" className="text-xs font-mono text-bad">
                       {errors.destination}
                     </p>
                   )}
                   {errors.ports && (
-                    <p id={`${portsId}-error`} role="alert" className="text-xs font-mono text-rose-300">
+                    <p id={`${portsId}-error`} role="alert" className="text-xs font-mono text-bad">
                       {errors.ports}
                     </p>
                   )}
@@ -724,7 +721,7 @@ function GroupCard({
 
         {canManage && (
           <>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-muted">
               Sync sends the unique destinations × unique ports across all rows to the Headscale policy.
             </p>
             <div className="flex flex-wrap gap-2">
@@ -752,7 +749,7 @@ function GroupCard({
               </button>
             </div>
             {!aclValid && (
-              <p role="alert" className="text-xs font-mono text-rose-300">
+              <p role="alert" className="text-xs font-mono text-bad">
                 Fix the highlighted destination/port errors before syncing.
               </p>
             )}
@@ -760,14 +757,14 @@ function GroupCard({
         )}
 
         {previewOpen && (
-          <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-950 p-3">
+          <div className="space-y-3 rounded-lg border border-border-strong bg-obsidian p-3">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-mono uppercase tracking-wider text-slate-300">Policy preview</h4>
+              <h4 className="text-xs font-mono uppercase tracking-wider text-muted">Policy preview</h4>
               <button
                 type="button"
                 onClick={() => setPreviewOpen(false)}
                 aria-label="Close policy preview"
-                className="inline-flex items-center justify-center min-h-9 min-w-9 rounded text-slate-300 hover:text-slate-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded text-muted hover:text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>
@@ -775,12 +772,12 @@ function GroupCard({
             {busy === 'preview' ? (
               <SkeletonRows rows={3} label="Loading policy preview" />
             ) : previewError ? (
-              <p className="text-sm text-slate-300">{previewError}</p>
+              <p className="text-sm text-muted">{previewError}</p>
             ) : (
               previewSections.map((section) => (
                 <div key={section.label} className="space-y-1">
-                  <h5 className="text-xs font-mono text-cyan-300">{section.label}</h5>
-                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-[#0a0f1d] border border-slate-800 p-3 text-xs font-mono text-slate-100">
+                  <h5 className="text-xs font-mono text-accent">{section.label}</h5>
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-panel border border-border p-3 text-xs font-mono text-ink">
                     {section.text}
                   </pre>
                 </div>
@@ -835,10 +832,10 @@ function AclSimulator() {
   const allowed = result?.decision === 'allow' || result?.decision === 'allowed';
   return (
     <section aria-labelledby="acl-sim-heading" className={panelCls}>
-      <h2 id="acl-sim-heading" className="font-mono text-base font-bold text-cyan-200">
+      <h2 id="acl-sim-heading" className="font-mono text-base font-bold text-accent-ink">
         Test access (ACL simulator)
       </h2>
-      <p className="mt-1 text-sm text-slate-300">
+      <p className="mt-1 text-sm text-muted">
         Evaluate the compiled policy read-only: can this user reach that destination on that port? Nothing is pushed to
         Headscale.
       </p>
@@ -888,7 +885,7 @@ function AclSimulator() {
       {result && (
         <div
           role="status"
-          className={`mt-4 rounded-lg border px-3.5 py-2.5 text-sm font-mono ${allowed ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-rose-500/40 bg-rose-500/10 text-rose-200'}`}
+          className={`mt-4 rounded-lg border px-3.5 py-2.5 text-sm ${allowed ? 'border-ok/40 bg-ok/10 text-ok' : 'border-bad/40 bg-bad/10 text-bad'}`}
         >
           <span className="font-bold uppercase">{String(result.decision || 'unknown')}</span>
           {result.explanation ? <span> — {result.explanation}</span> : null}
@@ -976,8 +973,8 @@ export default function GroupsPage() {
       <AclSimulator />
 
       {canCreate && (
-        <form onSubmit={(e) => void createGroup(e)} className={`${panelCls} border-cyan-500/25`}>
-          <h2 className="font-mono text-base font-bold text-cyan-200 mb-3">Create group</h2>
+        <form onSubmit={(e) => void createGroup(e)} className={`${panelCls} border-accent/25`}>
+          <h2 className="font-mono text-base font-bold text-accent-ink mb-3">Create group</h2>
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex-1 min-w-[180px]">
               <Field id="new-group-cn" label="New LDAP group (cn)" hint="e.g. ops-oltorf" error={cnError || undefined}>
@@ -1024,7 +1021,7 @@ export default function GroupsPage() {
         </label>
         <div className="relative">
           <Search
-            className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="h-4 w-4 text-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden
           />
           <input
@@ -1051,7 +1048,7 @@ export default function GroupsPage() {
         </EmptyState>
       ) : data ? (
         <>
-          <p aria-live="polite" className="text-sm font-mono text-slate-300">
+          <p aria-live="polite" className="text-sm text-muted">
             Showing {visible.length} of {groups.length} group{groups.length === 1 ? '' : 's'}
             {search.trim() ? ` matching “${search.trim()}”` : ''}.
           </p>

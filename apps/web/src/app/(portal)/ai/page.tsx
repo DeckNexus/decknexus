@@ -110,9 +110,9 @@ export default function AiSettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="ELUVIX SOVEREIGN AI & MEMORY">
-        Every user receives an isolated <span className="font-mono text-cyan-300">elx_</span> API key scoped to{' '}
-        <span className="font-mono text-slate-200">{state ? state.eluvixUserId : 'your directory identity'}</span> for
-        private memory and Switchyard tier routing.
+        Every user receives an isolated <span className="font-mono text-accent">elx_</span> API key scoped to{' '}
+        <span className="font-mono text-ink">{state ? state.eluvixUserId : 'your directory identity'}</span> for private
+        memory and Switchyard tier routing.
       </PageHeader>
 
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
@@ -129,20 +129,18 @@ export default function AiSettingsPage() {
       ) : (
         <>
           <div className="grid md:grid-cols-2 gap-5 items-start">
-            <section className={panelCls + ' border-cyan-500/25 space-y-4'} aria-label="Routing and memory preferences">
-              <h2 className="font-mono text-sm font-semibold text-cyan-300">Default Switchyard Policy</h2>
+            <section className={panelCls + ' border-accent/25 space-y-4'} aria-label="Routing and memory preferences">
+              <h2 className="font-mono text-sm font-semibold text-accent">Default Switchyard Policy</h2>
 
               <fieldset className="space-y-2">
-                <legend className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">
-                  Routing Tier
-                </legend>
+                <legend className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5">Routing Tier</legend>
                 {(state.tiers.length > 0 ? state.tiers : [state.tier]).map((t) => {
                   const id = `ai-tier-${t.replace(/[^a-z0-9]+/gi, '-')}`;
                   return (
                     <div
                       key={t}
                       className={`rounded-lg border p-3 ${
-                        tier === t ? 'border-cyan-400/60 bg-cyan-500/5' : 'border-slate-800 bg-slate-950/60'
+                        tier === t ? 'border-accent/60 bg-accent/5' : 'border-border bg-obsidian/60'
                       }`}
                     >
                       <label htmlFor={id} className="flex items-start gap-2.5 cursor-pointer">
@@ -153,11 +151,11 @@ export default function AiSettingsPage() {
                           value={t}
                           checked={tier === t}
                           onChange={() => setTier(t)}
-                          className="mt-0.5 shrink-0 accent-cyan-400"
+                          className="mt-0.5 shrink-0 accent-accent"
                         />
                         <span>
-                          <span className="block font-mono text-sm text-slate-100">{t}</span>
-                          <span className="block text-xs text-slate-300 mt-0.5">
+                          <span className="block font-mono text-sm text-ink">{t}</span>
+                          <span className="block text-xs text-muted mt-0.5">
                             {TIER_DESCRIPTIONS[t] ?? 'Server-provided routing tier.'}
                           </span>
                         </span>
@@ -174,13 +172,11 @@ export default function AiSettingsPage() {
                     type="checkbox"
                     checked={memoryOn ?? state.memoryOn}
                     onChange={(e) => setMemoryOn(e.target.checked)}
-                    className="mt-0.5 shrink-0 rounded border-slate-600 bg-slate-950 accent-cyan-400"
+                    className="mt-0.5 shrink-0 rounded border-border-strong bg-obsidian accent-accent"
                   />
-                  <span className="text-sm font-mono text-slate-200">
-                    Sync episodic memory &amp; thread summaries to Eluvix
-                  </span>
+                  <span className="text-sm text-ink">Sync episodic memory &amp; thread summaries to Eluvix</span>
                 </label>
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-muted leading-relaxed">
                   What is stored: episodic summaries and thread context from your WatchTalk / AI conversations, scoped
                   to your personal Eluvix user key — not shared with other users. Turning this off stops new syncing.
                   Export/clear of already-stored memory is not available: the Eluvix admin API DeckNexus uses has no
@@ -195,7 +191,7 @@ export default function AiSettingsPage() {
 
             <section className={panelCls + ' space-y-4'} aria-label="Scoped key and gateway">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-mono text-sm font-semibold text-slate-200">Scoped Key &amp; Gateway</h2>
+                <h2 className="font-mono text-sm font-semibold text-ink">Scoped Key &amp; Gateway</h2>
                 <button type="button" disabled={rotateBusy} onClick={rotateKey} className={btnGhost}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden />
                   {rotateBusy ? 'Rotating…' : 'Rotate Key'}
@@ -221,23 +217,23 @@ export default function AiSettingsPage() {
                 {state.gateway?.localZeroCost && <Badge tone="info">Local zero-cost route</Badge>}
               </div>
               {state.gateway == null && (
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-muted">
                   The server didn&apos;t report gateway status, so we can&apos;t say whether the Eluvix gateway is
                   reachable right now.
                 </p>
               )}
               {state.gateway != null && !state.gateway.reachable && (
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-muted">
                   The Eluvix gateway did not respond. AI requests from your watch may fail until it is back.
                 </p>
               )}
 
               <div>
-                <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-2">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-2">
                   Active Keys ({state.keys.length})
                 </h3>
                 {state.keys.length === 0 ? (
-                  <p className="text-sm font-mono text-slate-300">
+                  <p className="text-sm text-muted">
                     No active keys reported. Pair a watch or rotate the key to provision one.
                   </p>
                 ) : (
@@ -245,7 +241,7 @@ export default function AiSettingsPage() {
                     <table className="w-full text-left text-xs font-mono">
                       <caption className="sr-only">Your scoped Eluvix API keys</caption>
                       <thead>
-                        <tr className="border-b border-slate-800 text-slate-300">
+                        <tr className="border-b border-border text-muted">
                           <th scope="col" className="py-2 pr-3 font-medium">
                             Label
                           </th>
@@ -257,12 +253,12 @@ export default function AiSettingsPage() {
                           </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/80">
+                      <tbody className="divide-y divide-border/80">
                         {state.keys.map((k) => (
                           <tr key={k.id}>
-                            <td className="py-2 pr-3 text-slate-200">{k.label || '—'}</td>
-                            <td className="py-2 pr-3 text-cyan-300">{k.keyPrefix}…</td>
-                            <td className="py-2 text-slate-300">
+                            <td className="py-2 pr-3 text-ink">{k.label || '—'}</td>
+                            <td className="py-2 pr-3 text-accent">{k.keyPrefix}…</td>
+                            <td className="py-2 text-muted">
                               {k.maxDailySpendUsd != null
                                 ? `$${k.maxDailySpendUsd.toFixed(2)} / day`
                                 : 'No cap reported'}
@@ -275,8 +271,8 @@ export default function AiSettingsPage() {
                 )}
               </div>
 
-              <p className="text-xs text-slate-300 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-violet-400" aria-hidden />
+              <p className="text-xs text-muted flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-info" aria-hidden />
                 Keys are scoped to {state.eluvixUserId}; only prefixes are ever shown here.
               </p>
             </section>

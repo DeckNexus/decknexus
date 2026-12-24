@@ -210,7 +210,7 @@ export default function LoginPage() {
           onClick={() => setShowSecret((s) => !s)}
           aria-label={showSecret ? 'Hide password' : 'Show password'}
           aria-pressed={showSecret}
-          className="absolute right-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg text-slate-300 hover:text-cyan-300 focus-visible:outline-2 focus-visible:outline-cyan-300 cursor-pointer"
+          className="absolute right-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-accent focus-visible:outline-2 focus-visible:outline-accent cursor-pointer"
         >
           {showSecret ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
         </button>
@@ -220,22 +220,22 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#0a0f1d]/95 border border-cyan-500/30 shadow-[0_0_50px_rgba(34,211,238,0.12)] p-7 space-y-6">
+      <div className="w-full max-w-md rounded-2xl bg-panel/95 border border-accent/30 shadow-[0_0_50px_rgba(0,255,136,0.12)] p-7 space-y-6">
         <div className="space-y-2 text-center">
-          <div className="mx-auto h-12 w-12 rounded-xl bg-gradient-to-br from-cyan-400/20 to-violet-500/25 border border-cyan-400/50 flex items-center justify-center">
-            <Terminal className="h-6 w-6 text-cyan-300" aria-hidden />
+          <div className="mx-auto h-12 w-12 rounded-xl bg-gradient-to-br from-accent/20 to-info/25 border border-accent/50 flex items-center justify-center">
+            <Terminal className="h-6 w-6 text-accent" aria-hidden />
           </div>
-          <h1 className="font-mono text-2xl font-bold tracking-wider text-cyan-300">
-            DECK<span className="text-violet-400">NEXUS</span>
+          <h1 className="font-mono text-2xl font-bold tracking-wider text-accent">
+            DECK<span className="text-info">NEXUS</span>
           </h1>
-          <p className="text-xs font-mono text-slate-300">{subtitle}</p>
+          <p className="text-xs font-mono text-muted">{subtitle}</p>
         </div>
 
         {(allowSignup || allowReset) && (
           <div
             role="tablist"
             aria-label="Account access"
-            className="flex rounded-lg border border-slate-700 bg-slate-950/80 p-1"
+            className="flex rounded-lg border border-border-strong bg-obsidian/80 p-1"
           >
             {tabs
               .filter((t) => t.show)
@@ -246,8 +246,8 @@ export default function LoginPage() {
                   role="tab"
                   aria-selected={mode === t.id}
                   onClick={() => switchMode(t.id)}
-                  className={`min-h-11 flex-1 rounded-md px-2 font-mono text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300 ${
-                    mode === t.id ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-cyan-300'
+                  className={`min-h-11 flex-1 rounded-md px-2 font-mono text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-accent ${
+                    mode === t.id ? 'bg-accent text-obsidian' : 'text-muted hover:text-accent'
                   }`}
                 >
                   {t.label}
@@ -259,7 +259,7 @@ export default function LoginPage() {
         {inviteToken && mode === 'signup' && (
           <p
             role="status"
-            className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/40 text-xs font-mono text-cyan-200"
+            className="p-3 rounded-lg bg-accent/10 border border-accent/40 text-xs font-mono text-accent-ink"
           >
             You have been invited — create your account to join the mesh.
           </p>
@@ -268,9 +268,9 @@ export default function LoginPage() {
         {error && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-200"
+            className="flex items-start gap-2.5 p-3 rounded-lg bg-bad/10 border border-bad/40 text-xs text-bad"
           >
-            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" aria-hidden />
+            <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-bad" aria-hidden />
             <span>{error}</span>
           </div>
         )}
@@ -278,9 +278,9 @@ export default function LoginPage() {
         {notice && (
           <div
             role="status"
-            className="flex items-start gap-2.5 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-xs text-emerald-200"
+            className="flex items-start gap-2.5 p-3 rounded-lg bg-ok/10 border border-ok/40 text-xs text-ok"
           >
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-400" aria-hidden />
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-ok" aria-hidden />
             <span>{notice}</span>
           </div>
         )}
@@ -303,7 +303,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-accent to-info hover:from-accent hover:to-info text-sm`}
             >
               {loading ? 'Authenticating…' : 'Jack In'}
               <ArrowRight className="h-4 w-4" aria-hidden />
@@ -352,7 +352,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-accent to-info hover:from-accent hover:to-info text-sm`}
             >
               {loading ? 'Creating account…' : 'Create account'}
               <ArrowRight className="h-4 w-4" aria-hidden />
@@ -362,7 +362,7 @@ export default function LoginPage() {
 
         {mode === 'reset' && (
           <form onSubmit={onReset} aria-busy={loading} className="space-y-4">
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-muted">
               Enter your username or email and we will send password-reset instructions if an account matches.
             </p>
             <Field id="reset-identifier" label="Username or email">
@@ -380,7 +380,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className={`${btnPrimary} w-full bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 text-sm`}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-accent to-info hover:from-accent hover:to-info text-sm`}
             >
               {loading ? 'Sending…' : 'Send reset instructions'}
               <ArrowRight className="h-4 w-4" aria-hidden />
@@ -388,9 +388,9 @@ export default function LoginPage() {
           </form>
         )}
 
-        <div className="pt-3 border-t border-slate-800/80 text-[11px] font-mono text-slate-300 flex items-center justify-between gap-2">
+        <div className="pt-3 border-t border-border/80 text-[11px] font-mono text-muted flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5 text-cyan-400/70" aria-hidden />
+            <Lock className="h-3.5 w-3.5 text-accent/70" aria-hidden />
             {inviteToken ? 'Invite accepted' : allowSignup ? 'Signup enabled' : 'Invite / Admin-provisioned'}
           </span>
           <span>{allowReset ? 'Reset enabled' : 'Resets restricted'}</span>

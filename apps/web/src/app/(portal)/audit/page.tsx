@@ -120,11 +120,9 @@ export default function AuditPage() {
         </div>
       ) : unavailable ? (
         <EmptyState>
-          <ScrollText className="mx-auto mb-3 h-8 w-8 text-slate-300" aria-hidden />
-          <p className="text-slate-300">Audit log API unavailable yet.</p>
-          <p className="mt-1 text-slate-300">
-            Recorded portal events will appear here once the backend endpoint lands.
-          </p>
+          <ScrollText className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden />
+          <p className="text-muted">Audit log API unavailable yet.</p>
+          <p className="mt-1 text-muted">Recorded portal events will appear here once the backend endpoint lands.</p>
           <button type="button" onClick={() => void load()} className={`${btnGhost} mt-4`}>
             <RefreshCw className="h-4 w-4" aria-hidden /> Check again
           </button>
@@ -132,9 +130,9 @@ export default function AuditPage() {
       ) : events ? (
         <section aria-labelledby="audit-list-heading" className={panelCls}>
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="audit-list-heading" className="font-mono text-base font-bold text-slate-100">
+            <h2 id="audit-list-heading" className="font-mono text-base font-bold text-ink">
               Events{' '}
-              <span className="text-slate-300">
+              <span className="text-muted">
                 ({filtered.length}
                 {query.trim() ? ` of ${events.length}` : ''})
               </span>
@@ -143,7 +141,7 @@ export default function AuditPage() {
               <Field id="audit-filter" label="Filter by actor, action, or target">
                 <div className="relative">
                   <Search
-                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300"
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                     aria-hidden
                   />
                   <input
@@ -160,15 +158,15 @@ export default function AuditPage() {
           </div>
 
           {events.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-300">No audit events recorded yet.</p>
+            <p className="mt-4 text-sm text-muted">No audit events recorded yet.</p>
           ) : filtered.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-300">No events match “{query.trim()}”.</p>
+            <p className="mt-4 text-sm text-muted">No events match “{query.trim()}”.</p>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <caption className="sr-only">Portal audit events, newest first</caption>
                 <thead>
-                  <tr className="border-b border-slate-800 font-mono text-xs uppercase tracking-wider text-slate-300">
+                  <tr className="border-b border-border font-mono text-xs uppercase tracking-wider text-muted">
                     <th scope="col" className="py-2 pr-4">
                       Time
                     </th>
@@ -193,21 +191,21 @@ export default function AuditPage() {
                   {filtered.map((event) => (
                     <tr
                       key={`${event.ts}-${event.actor}-${event.action}-${event.target || ''}-${event.outcome}`}
-                      className="border-b border-slate-800/60 align-top"
+                      className="border-b border-border/60 align-top"
                     >
-                      <td className="whitespace-nowrap py-3 pr-4 text-slate-300">
+                      <td className="whitespace-nowrap py-3 pr-4 text-muted">
                         <span className="block">{formatDate(event.ts)}</span>
-                        <span className="block text-xs text-slate-300">{relativeTime(event.ts)}</span>
+                        <span className="block text-xs text-muted">{relativeTime(event.ts)}</span>
                       </td>
-                      <td className="py-3 pr-4 font-mono text-slate-100">{event.actor || '—'}</td>
-                      <td className="py-3 pr-4 font-mono text-slate-200">{event.action || '—'}</td>
-                      <td className="break-all py-3 pr-4 text-slate-300">{event.target || '—'}</td>
-                      <td className="whitespace-nowrap py-3 pr-4 font-mono text-slate-300">{event.ip || '—'}</td>
+                      <td className="py-3 pr-4 font-mono text-ink">{event.actor || '—'}</td>
+                      <td className="py-3 pr-4 font-mono text-ink">{event.action || '—'}</td>
+                      <td className="break-all py-3 pr-4 text-muted">{event.target || '—'}</td>
+                      <td className="whitespace-nowrap py-3 pr-4 font-mono text-muted">{event.ip || '—'}</td>
                       <td className="py-3">
                         {event.outcome ? (
                           <Badge tone={outcomeTone(event.outcome)}>{event.outcome}</Badge>
                         ) : (
-                          <span className="text-slate-300">—</span>
+                          <span className="text-muted">—</span>
                         )}
                       </td>
                     </tr>

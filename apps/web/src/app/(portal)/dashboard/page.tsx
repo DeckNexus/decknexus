@@ -35,18 +35,18 @@ function StatCard({
       href={href}
       className={
         panelCls +
-        ' block hover:border-cyan-400/50 transition-colors focus-visible:outline-2 focus-visible:outline-cyan-300'
+        ' block hover:border-accent/50 transition-colors focus-visible:outline-2 focus-visible:outline-accent'
       }
     >
-      <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-slate-300">
-        <Icon className="h-4 w-4 text-cyan-400" aria-hidden /> {title}
+      <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-muted">
+        <Icon className="h-4 w-4 text-accent" aria-hidden /> {title}
       </div>
       <div
-        className={`mt-2 font-mono text-3xl font-bold ${tone === 'bad' ? 'text-rose-300' : tone === 'warn' ? 'text-amber-300' : 'text-slate-100'}`}
+        className={`mt-2 font-mono text-3xl font-bold ${tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-ink'}`}
       >
         {value}
       </div>
-      <div className="mt-1 text-xs font-mono text-slate-400">{detail}</div>
+      <div className="mt-1 text-xs font-mono text-faint">{detail}</div>
     </Link>
   );
 }
@@ -160,7 +160,7 @@ export default function DashboardPage() {
           </div>
 
           {nodes.length === 0 && !decks.error && (
-            <p role="status" className="text-sm font-mono text-cyan-200">
+            <p role="status" className="text-sm text-accent-ink">
               <Badge tone="info">FIRST RUN</Badge> No devices yet — run the guided setup below to join your first deck.
             </p>
           )}
