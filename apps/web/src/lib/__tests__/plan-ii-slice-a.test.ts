@@ -309,7 +309,7 @@ describe('Plan II P3 webhook secret, preauth read, routes lock, StartTLS, config
 });
 
 describe('Plan II MFA: enroll/verify/recovery/replay/step-up', () => {
-  it('full lifecycle with encrypted secret + hashed recovery codes', async () => {
+  it('full lifecycle with encrypted secret + scrypt recovery codes', { timeout: 180_000 }, async () => {
     const { cfg } = await tmpCfg();
     expect(await getMfaStatus('alice', cfg)).toEqual({ enabled: false, recoveryCodesRemaining: 0 });
     const { secret, otpauthUrl } = await beginMfaEnrollment('alice', cfg);
@@ -320,16 +320,23 @@ describe('Plan II MFA: enroll/verify/recovery/replay/step-up', () => {
     expect(rawState).not.toContain(secret);
 
     expect(await confirmMfaEnrollment('alice', '000000', cfg)).toBeNull();
-    const confirmed = await confirmMfaEnrollment('alice', totpCode(secret), cfg);
+    const enrollCode = totpCode(secret);
+    const confirmed = await confirmMfaEnrollment('alice', enrollCode, cfg);
     expect(confirmed?.recoveryCodes).toHaveLength(10);
     expect(await getMfaStatus('alice', cfg)).toEqual({ enabled: true, recoveryCodesRemaining: 10 });
     const rawAfter = await fs.readFile(cfg.mfaStatePath, 'utf8');
     for (const code of confirmed?.recoveryCodes || []) expect(rawAfter).not.toContain(code);
+    // Recovery codes are stored as per-code scrypt hashes, never bare SHA-256.
+    const storedHashes = (JSON.parse(rawAfter) as { users: Record<string, { recoveryCodeHashes: string[] }> }).users
+      .alice.recoveryCodeHashes;
+    expect(storedHashes).toHaveLength(10);
+    for (const h of storedHashes) expect(h).toMatch(/^scrypt\$131072\$8\$1\$/);
+    expect(new Set(storedHashes.map((h) => h.split('$')[4])).size).toBe(10); // distinct salts
 
     // Re-enrollment while enabled is refused.
     await expect(beginMfaEnrollment('alice', cfg)).rejects.toThrow(/already enabled/);
     // Replay of the enrollment counter is rejected.
-    expect(await verifyMfaCode('alice', totpCode(secret), cfg)).toBe(false);
+    expect(await verifyMfaCode('alice', enrollCode, cfg)).toBe(false);
     // Recovery code works once.
     const recovery = confirmed?.recoveryCodes[0] || '';
     expect(await verifyMfaCode('alice', recovery, cfg)).toBe(true);
@@ -370,7 +377,7 @@ describe('Plan II MFA: enroll/verify/recovery/replay/step-up', () => {
 });
 
 describe('Plan II login MFA challenge (standalone)', () => {
-  it('password-only login returns mfa_required; totp completes it', { timeout: 60_000 }, async () => {
+  it('password-only login returns mfa_required; totp completes it', { timeout: 180_000 }, async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'decknexus-mfa-login-'));
     process.env.DECKNEXUS_AUTH_MODE = 'standalone';
     process.env.DECKNEXUS_STATE_DIR = dir;

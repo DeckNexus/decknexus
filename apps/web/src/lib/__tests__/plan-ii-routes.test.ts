@@ -220,7 +220,7 @@ describe('Plan II P3 autogroup:admin confirm + standalone policySync surface', (
 });
 
 describe('Plan II MFA API contract', () => {
-  it('GET/enroll/verify/DELETE shapes exactly as contracted', async () => {
+  it('GET/enroll/verify/DELETE shapes exactly as contracted', { timeout: 180_000 }, async () => {
     await setupEnv({ DECKNEXUS_AUTH_MODE: 'standalone' });
     try {
       mockState.user = { ...adminFresh, authMode: 'standalone' };

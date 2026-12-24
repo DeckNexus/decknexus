@@ -17,7 +17,10 @@ export async function GET() {
 
 const Schema = z
   .object({
-    keyId: z.string().trim().min(1).max(64),
+    keyId: z
+      .string()
+      .trim()
+      .regex(/^\d{1,20}$/, 'keyId must be a numeric Headscale pre-auth key id'),
     label: z.string().trim().max(120).default(''),
     purpose: z.string().trim().max(300).default(''),
   })
@@ -42,7 +45,7 @@ export async function DELETE(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
   const keyId = new URL(req.url).searchParams.get('keyId') || '';
-  if (!keyId) return jsonError('keyId is required', 400);
+  if (!/^\d{1,20}$/.test(keyId)) return jsonError('keyId must be a numeric Headscale pre-auth key id', 400);
   const labels = await listKeyLabels(user.username, cfg);
   if (!labels[keyId] && !user.isAdmin) return jsonError('Label not found', 404);
   await deleteKeyLabel(keyId, cfg);

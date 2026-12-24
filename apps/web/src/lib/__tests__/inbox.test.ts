@@ -6,6 +6,7 @@ import { loadConfig } from '../config';
 import {
   createAccessRequest,
   decideAccessRequest,
+  deleteKeyLabel,
   getNotificationPrefs,
   listAccessRequests,
   listKeyLabels,
@@ -59,5 +60,20 @@ describe('inbox access requests (Plan II §4.3)', () => {
     await setKeyLabel('42', { label: 'ci runner', purpose: 'deploys', owner: 'alice' }, cfg);
     expect((await listKeyLabels('alice', cfg))['42'].label).toBe('ci runner');
     expect(await listKeyLabels('bob', cfg)).toEqual({});
+  });
+
+  it('key labels reject prototype-polluting / non-numeric key ids (CodeQL remote-property-injection)', async () => {
+    const cfg = await testCfg();
+    for (const bad of ['__proto__', 'constructor', 'prototype', '42x', '', '-1']) {
+      await expect(setKeyLabel(bad, { label: 'x', purpose: '', owner: 'alice' }, cfg)).rejects.toThrow(
+        /Invalid pre-auth key id/,
+      );
+      await expect(deleteKeyLabel(bad, cfg)).resolves.toBeUndefined();
+    }
+    expect(({} as Record<string, unknown>).label).toBeUndefined();
+    expect(await listKeyLabels('alice', cfg)).toEqual({});
+    await setKeyLabel('7', { label: 'ok', purpose: '', owner: 'alice' }, cfg);
+    await deleteKeyLabel('7', cfg);
+    expect(await listKeyLabels('alice', cfg)).toEqual({});
   });
 });

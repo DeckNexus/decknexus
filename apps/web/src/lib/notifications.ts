@@ -25,6 +25,16 @@ import { saveJsonState } from './state-file';
  * the operator's mailer/chat bridge can deliver it; treat the webhook
  * endpoint as a trusted secret-bearing channel.
  */
+/**
+ * Shared webhook signer: HMAC-SHA256 over the exact JSON body bytes.
+ * This is a message-authentication signature, not password storage —
+ * the single sink for every webhook call site (notify + status test).
+ */
+export function signWebhookBody(secret: string, body: string): string {
+  // codeql[js/insufficient-password-hash]
+  return crypto.createHmac('sha256', secret).update(body).digest('hex');
+}
+
 export type NotificationEventType =
   | 'device.new'
   | 'device.quarantined'
@@ -104,9 +114,7 @@ export async function notify(
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (secret) {
-    // Webhook HMAC signature over the JSON body, not password storage.
-    // codeql[js/insufficient-password-hash]
-    const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+    const sig = signWebhookBody(secret, body);
     headers['x-decknexus-signature'] = `sha256=${sig}`;
   }
 

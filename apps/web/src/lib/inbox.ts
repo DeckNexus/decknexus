@@ -275,14 +275,23 @@ export async function markNotificationsRead(
 
 /* ---------------- Pre-auth key labels ---------------- */
 
+/** Headscale pre-auth key ids are numeric; anything else (incl.
+ *  '__proto__'/'constructor') can never be a key-label key. */
+export const KEY_ID_PATTERN = /^\d{1,20}$/;
+
 export async function setKeyLabel(
   keyId: string,
   input: { label: string; purpose: string; owner: string },
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<KeyLabel> {
+  if (!KEY_ID_PATTERN.test(keyId)) throw new Error(`Invalid pre-auth key id: ${keyId}`);
   return mutateInbox(cfg, (state) => {
     const record: KeyLabel = { ...input, createdAt: new Date().toISOString() };
-    state.keyLabels[keyId] = record;
+    // Map rebuild so the property name is never a raw user-controlled
+    // write (same pattern as quarantine.ts).
+    const byId = new Map(Object.entries(state.keyLabels));
+    byId.set(keyId, record);
+    state.keyLabels = Object.fromEntries(byId) as Record<string, KeyLabel>;
     return record;
   });
 }
@@ -298,7 +307,11 @@ export async function listKeyLabels(
 }
 
 export async function deleteKeyLabel(keyId: string, cfg: DeckNexusConfig = loadConfig()): Promise<void> {
+  if (!KEY_ID_PATTERN.test(keyId)) return;
   await mutateInbox(cfg, (state) => {
-    delete state.keyLabels[keyId];
+    const byId = new Map(Object.entries(state.keyLabels));
+    if (byId.delete(keyId)) {
+      state.keyLabels = Object.fromEntries(byId) as Record<string, KeyLabel>;
+    }
   });
 }

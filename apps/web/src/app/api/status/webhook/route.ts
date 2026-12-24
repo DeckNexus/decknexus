@@ -1,7 +1,7 @@
-import crypto from 'node:crypto';
 import { jsonError, jsonOk } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
+import { signWebhookBody } from '@/lib/notifications';
 import { readPolicyDirty } from '@/lib/policy';
 import { extractClientIp, mutationLimiter } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
@@ -88,7 +88,7 @@ export async function POST(req: Request) {
   });
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (cfg.webhookSecret) {
-    const sig = crypto.createHmac('sha256', cfg.webhookSecret).update(body).digest('hex');
+    const sig = signWebhookBody(cfg.webhookSecret, body);
     headers['x-decknexus-signature'] = `sha256=${sig}`;
   }
   try {

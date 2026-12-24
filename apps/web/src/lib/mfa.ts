@@ -7,7 +7,8 @@ import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
  * TOTP MFA (Plan II). RFC 6238 SHA-1, 6 digits, 30s period, ±1 step
  * window, replay-rejected via last-used counter. The TOTP secret is
  * encrypted at rest (AES-256-GCM, key derived from the session secret);
- * recovery codes are shown once and stored only as SHA-256 hashes.
+ * recovery codes are shown once and stored only as scrypt hashes
+ * (per-code salt, same KDF/format as passwords).
  * State lives in cfg.mfaStatePath via the shared state-file primitives
  * (atomic, fsynced, fail-closed on corruption).
  */
@@ -18,7 +19,7 @@ const MfaUserSchema = z.object({
   enabled: z.boolean(),
   pendingExpiresAt: z.string().optional(),
   recoveryCodeHashes: z
-    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .array(z.string().regex(/^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/))
     .max(32)
     .default([]),
   lastTotpCounter: z.number().int().nonnegative().default(0),
@@ -107,11 +108,54 @@ function decryptSecret(cfg: DeckNexusConfig, enc: string): string {
   return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]).toString('utf8');
 }
 
-function hashRecoveryCode(code: string): string {
-  return crypto
-    .createHash('sha256')
-    .update(code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase())
-    .digest('hex');
+function normalizeRecoveryCode(code: string): string {
+  return code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+}
+
+function scryptAsync(plaintext: string, salt: Buffer, keyLen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(plaintext, salt, keyLen, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 }, (err, derived) =>
+      err ? reject(err) : resolve(derived),
+    );
+  });
+}
+
+/** Same self-describing scrypt format as lib/password.ts. Async so the
+ *  10 enrollment hashes / verify loop run in parallel off the event loop. */
+async function hashRecoveryCode(code: string): Promise<string> {
+  const salt = crypto.randomBytes(16);
+  const hash = await scryptAsync(normalizeRecoveryCode(code), salt, 64);
+  return ['scrypt', 131072, 8, 1, salt.toString('base64'), hash.toString('base64')].join('$');
+}
+
+/** Verify a candidate against one stored scrypt recovery hash. */
+async function verifyRecoveryCodeHash(code: string, stored: string): Promise<boolean> {
+  const parts = stored.split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [, nRaw, rRaw, pRaw, saltB64, hashB64] = parts;
+  const N = Number.parseInt(nRaw, 10);
+  const r = Number.parseInt(rRaw, 10);
+  const p = Number.parseInt(pRaw, 10);
+  if (
+    ![N, r, p].every((v) => Number.isFinite(v) && v > 0) ||
+    N > 1_048_576 ||
+    (N & (N - 1)) !== 0 ||
+    r > 32 ||
+    p > 16
+  ) {
+    return false;
+  }
+  const expected = Buffer.from(hashB64, 'base64');
+  const actual = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(
+      normalizeRecoveryCode(code),
+      Buffer.from(saltB64, 'base64'),
+      expected.length,
+      { N, r, p, maxmem: 256 * 1024 * 1024 },
+      (err, derived) => (err ? reject(err) : resolve(derived)),
+    );
+  }).catch(() => Buffer.alloc(0));
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
 function generateRecoveryCodes(count = 10): string[] {
@@ -212,7 +256,7 @@ export async function confirmMfaEnrollment(
     rec.enabledAt = new Date().toISOString();
     rec.pendingExpiresAt = undefined;
     rec.lastTotpCounter = counter;
-    rec.recoveryCodeHashes = recoveryCodes.map(hashRecoveryCode);
+    rec.recoveryCodeHashes = await Promise.all(recoveryCodes.map(hashRecoveryCode));
     await saveJsonState(cfg.mfaStatePath, file);
     return { recoveryCodes };
   });
@@ -241,10 +285,12 @@ export async function verifyMfaCode(
       await saveJsonState(cfg.mfaStatePath, file);
       return true;
     }
-    const wanted = hashRecoveryCode(code);
-    const idx = rec.recoveryCodeHashes.findIndex(
-      (h) => h.length === wanted.length && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(wanted)),
-    );
+    // Recovery codes are 16 base32 chars (grouped XXXX-XXXX-XXXX-XXXX);
+    // only run the scrypt verify loop for that shape so a wrong 6-digit
+    // TOTP attempt cannot force 10 KDF evaluations.
+    if (!/^[A-Z2-7]{16}$/.test(normalizeRecoveryCode(code))) return false;
+    const matches = await Promise.all(rec.recoveryCodeHashes.map((h) => verifyRecoveryCodeHash(code, h)));
+    const idx = matches.indexOf(true);
     if (idx < 0) return false;
     rec.recoveryCodeHashes.splice(idx, 1);
     await saveJsonState(cfg.mfaStatePath, file);
