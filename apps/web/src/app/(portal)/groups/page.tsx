@@ -1064,12 +1064,12 @@ function AccessMatrix({ groups, rules }: { groups: GroupRecord[]; rules: GroupRu
               {destinations.map((d) => (
                 <td key={d} className="px-2 py-1.5">
                   {grants(user, d) ? (
-                    <span className="text-ok" aria-label={`granted ${d}`}>
-                      ✓
+                    <span className="text-ok">
+                      ✓<span className="sr-only">granted {d}</span>
                     </span>
                   ) : (
-                    <span className="text-faint" aria-label={`no access ${d}`}>
-                      —
+                    <span className="text-faint">
+                      —<span className="sr-only">no access {d}</span>
                     </span>
                   )}
                 </td>
