@@ -49,7 +49,7 @@ export async function PUT(req: Request) {
   });
   if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const limitKey = `ssh:${ip}:${user.username.toLowerCase()}`;
   const res = credentialMutationLimiter.reserve(limitKey);
   if (!res.allowed) {

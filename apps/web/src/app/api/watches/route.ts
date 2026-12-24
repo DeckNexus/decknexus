@@ -87,7 +87,7 @@ export async function POST(req: Request) {
   }
   const parsed = await parseJsonBody(req, CreatePairingSchema, { maxBytes: 4096, allowEmpty: true });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {

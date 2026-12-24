@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
+import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { consumeToken } from '@/lib/invites';
+import { consumeToken, peekToken } from '@/lib/invites';
+import { screenNewPassword } from '@/lib/password';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { invalidateLdapProfileCache } from '@/lib/session';
@@ -27,7 +29,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invites require LDAP authentication mode.' }, { status: 501 });
   }
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg);
   const limitKey = `invite-accept:${ip}`;
   const limitCheck = credentialMutationLimiter.check(limitKey);
   if (!limitCheck.allowed) {
@@ -37,20 +39,23 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = AcceptSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invite token and a password of at least 12 characters are required.' },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody(req, AcceptSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'Invite token and a password of at least 12 characters are required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
+  // Peek-then-consume (P2-9): validate password screening against the
+  // invited username before burning the single-use token.
+  const peeked = await peekToken(parsed.data.token, 'invite', cfg).catch(() => null);
+  if (!peeked) {
+    credentialMutationLimiter.recordFailure(limitKey);
+    return NextResponse.json({ error: 'Invite token is invalid or expired.' }, { status: 400 });
+  }
+  const screenError = screenNewPassword(parsed.data.password, peeked.username);
+  if (screenError) {
+    return NextResponse.json({ error: screenError }, { status: 400 });
+  }
   const record = await consumeToken(parsed.data.token, 'invite', cfg).catch(() => null);
   if (!record) {
     credentialMutationLimiter.recordFailure(limitKey);

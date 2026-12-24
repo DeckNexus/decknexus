@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   });
   if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
     return jsonError(

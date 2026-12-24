@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
@@ -56,18 +57,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Only administrators can approve or reject routes.' }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = PostSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'nodeId, prefix, and action (approve|reject) are required' }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, PostSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'nodeId, prefix, and action (approve|reject) are required',
+  });
+  if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg);
   try {
     const client = new HeadscaleRoutesClient(cfg);
     const result = await client.approveOrRejectRoute(parsed.data.nodeId, parsed.data.prefix, parsed.data.action);

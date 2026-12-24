@@ -1,17 +1,24 @@
 import { NextResponse } from 'next/server';
+import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { issueToken } from '@/lib/invites';
+import { findIdentityCollision } from '@/lib/ident';
+import { issueToken, listPendingTokenUsernames } from '@/lib/invites';
 import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
 import { notify } from '@/lib/notifications';
 import { extractClientIp, sanitizePublicError } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
+import { requireStepUp } from '@/lib/step-up';
+import { listLdapUsers } from '@/lib/users-admin';
 
 const InviteSchema = z.object({
   username: z.string().trim().min(1).max(63),
   email: z.string().trim().email().max(254).optional(),
   groups: z.array(z.string().trim().min(1).max(63)).max(32).optional(),
+  currentPassword: z.string().min(1).max(256).optional(),
+  password: z.string().min(1).max(256).optional(),
+  totp: z.string().trim().min(1).max(32).optional(),
 });
 
 /**
@@ -37,22 +44,48 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Invites require LDAP authentication mode.' }, { status: 501 });
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = InviteSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Valid username (and optional email/groups) required' }, { status: 400 });
+  const parsed = await parseJsonBody(req, InviteSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'Valid username (and optional email/groups) required',
+  });
+  if (!parsed.ok) return parsed.response;
+
+  // Pre-assigning an admin group at invite time is adding to an admin
+  // group: step-up required (Plan II P2-6).
+  if ((parsed.data.groups || []).some((g) => cfg.adminGroups.includes(g.toLowerCase()))) {
+    const stepUp = await requireStepUp(
+      req,
+      user,
+      cfg,
+      'user.invite_admin_group',
+      parsed.data.currentPassword ?? parsed.data.password,
+      parsed.data.totp,
+    );
+    if (stepUp) return stepUp;
   }
 
   try {
     const username = assertValidLdapIdent(parsed.data.username, 'username').toLowerCase();
-    const existing = await new LdapDirectoryClient(cfg).getUserProfile(username).catch(() => null);
+    const existing = await new LdapDirectoryClient(cfg)
+      .getUserProfile(username, { allowDisabled: true })
+      .catch(() => null);
     if (existing) {
       return NextResponse.json({ error: `User "${username}" already exists` }, { status: 409 });
+    }
+    // Identity-collision rejection (P1-4) against directory users and
+    // other pending invites.
+    const [allUsers, pendingInvites] = await Promise.all([
+      listLdapUsers(cfg),
+      listPendingTokenUsernames('invite', cfg),
+    ]);
+    const collision = findIdentityCollision(username, [...allUsers.map((u) => u.username), ...pendingInvites]);
+    if (collision) {
+      return NextResponse.json(
+        {
+          error: `Username "${username}" collides with existing user "${collision}" in Headscale/WatchTalk identity mapping; choose a different username`,
+        },
+        { status: 409 },
+      );
     }
     const ttlHours = cfg.inviteTtlHours;
     const issued = await issueToken(
@@ -66,7 +99,7 @@ export async function POST(req: Request) {
       },
       cfg,
     );
-    const inviteUrl = `${cfg.publicUrl}/invite?token=${encodeURIComponent(issued.token)}`;
+    const inviteUrl = `${cfg.publicUrl}/invite#token=${encodeURIComponent(issued.token)}`;
     const delivery = await notify('user.invited', {
       username,
       email: parsed.data.email,
@@ -81,7 +114,7 @@ export async function POST(req: Request) {
         actor: user.username,
         action: 'user.invite',
         target: username,
-        sourceIp: extractClientIp(req),
+        sourceIp: extractClientIp(req, cfg),
         ...mapAuditOutcome('ok'),
       },
       cfg,

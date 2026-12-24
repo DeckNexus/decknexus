@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   revokeAllUserSessions(user.username, cfg);
   auditFromRequest(
     req,
-    extractClientIp(req, cfg.trustedProxies),
+    extractClientIp(req, cfg),
     { actor: user.username, action: 'auth.sessions_revoke_all', target: user.username },
     cfg,
   );

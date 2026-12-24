@@ -12,6 +12,8 @@ const MemberSchema = z
   .object({
     username: z.string().trim().min(1).max(63),
     currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
     force: z.boolean().optional().default(false),
   })
   .strict();
@@ -26,7 +28,7 @@ async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'd
     invalidMessage: 'Valid username is required',
   });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
 
   // Admins manage any group; delegated creators manage groups they belong
   // to (scoped member management, §4.6) but never admin groups.
@@ -39,8 +41,28 @@ async function handleMemberMutation(req: Request, cn: string, action: 'add' | 'd
   }
   if (!authorized) return jsonError('Only administrators can modify group membership', 403);
 
-  if (action === 'delete' && cfg.adminGroups.includes(cn.toLowerCase())) {
-    const stepUp = await requireStepUp(req, user, cfg, 'group.member_remove_admin', parsed.data.currentPassword);
+  // force:true bypasses policy guardrails — admin + step-up only, never
+  // delegated group managers (Plan II P2-6).
+  if (parsed.data.force && !user.isAdmin) {
+    return jsonError('Only administrators can force policy sync past guardrails', 403);
+  }
+  const isAdminGroup = cfg.adminGroups.includes(cn.toLowerCase());
+  if (parsed.data.force || isAdminGroup) {
+    // Adding to (or removing from) an admin group is privilege escalation
+    // surface: step-up either direction.
+    const stepUpAction = parsed.data.force
+      ? 'group.member_force_sync'
+      : action === 'add'
+        ? 'group.member_add_admin'
+        : 'group.member_remove_admin';
+    const stepUp = await requireStepUp(
+      req,
+      user,
+      cfg,
+      stepUpAction,
+      parsed.data.currentPassword ?? parsed.data.password,
+      parsed.data.totp,
+    );
     if (stepUp) return stepUp;
   }
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);

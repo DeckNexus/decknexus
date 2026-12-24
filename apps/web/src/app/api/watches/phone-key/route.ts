@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     return jsonError('Device self-registration is disabled.', 403);
   }
   if (!cfg.headscaleApiKey) return jsonError('Headscale API key not configured', 503);
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
     return jsonError(

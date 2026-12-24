@@ -22,13 +22,18 @@ const PutAccessSchema = z
     ports: z.array(z.string().trim().min(1)).max(32).default(['*']),
     description: z.string().trim().max(200).optional(),
     currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
     force: z.boolean().optional().default(false),
+    confirmAdminDestination: z.boolean().optional().default(false),
   })
   .strict();
 
 const DeleteSchema = z
   .object({
     currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
     force: z.boolean().optional().default(false),
   })
   .strict();
@@ -44,10 +49,25 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
     invalidMessage: 'Invalid access rule payload',
   });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
-  const stepUp = await requireStepUp(req, user, cfg, 'group.rule_update', parsed.data.currentPassword);
+  const ip = extractClientIp(req, cfg);
+  const stepUp = await requireStepUp(
+    req,
+    user,
+    cfg,
+    'group.rule_update',
+    parsed.data.currentPassword ?? parsed.data.password,
+    parsed.data.totp,
+  );
   if (stepUp) return stepUp;
-
+  // autogroup:admin as a destination exposes every admin device; require
+  // an explicit hard confirm beyond the generic warning (Plan II P3).
+  if (parsed.data.destinations.includes('autogroup:admin') && !parsed.data.confirmAdminDestination) {
+    return jsonError(
+      'Destination autogroup:admin exposes all administrator devices. Resend with confirmAdminDestination:true to confirm.',
+      400,
+      { code: 'confirm_required', destination: 'autogroup:admin' },
+    );
+  }
   try {
     // Validate -> dry-run compile -> persist -> sync (§4.3). Nothing is
     // saved if validation or group existence fails.
@@ -88,17 +108,16 @@ export async function PUT(req: Request, context: { params: Promise<{ cn: string 
       },
       cfg,
     );
-    if (cfg.authMode === 'ldap') {
-      const sync = await syncAfterMutation(cfg, user.username, { force: parsed.data.force });
-      if (sync.errorResponse) return sync.errorResponse;
-      return jsonOk({
-        ok: true,
-        rules: filtered,
-        policySync: sync.policySync,
-        warnings: [...ruleWarnings, ...sync.warnings],
-      });
-    }
-    return jsonOk({ ok: true, rules: filtered, warnings: ruleWarnings });
+    // Standalone surfaces policySync:'disabled' from syncAfterMutation
+    // instead of silently implying the rule reached Headscale (P2-11).
+    const sync = await syncAfterMutation(cfg, user.username, { force: parsed.data.force });
+    if (sync.errorResponse) return sync.errorResponse;
+    return jsonOk({
+      ok: true,
+      rules: filtered,
+      policySync: sync.policySync,
+      warnings: [...ruleWarnings, ...sync.warnings],
+    });
   } catch (err) {
     auditFromRequest(
       req,
@@ -119,8 +138,15 @@ export async function DELETE(req: Request, context: { params: Promise<{ cn: stri
   const { cn } = await context.params;
   const parsed = await parseJsonBody(req, DeleteSchema, { maxBytes: 4096, allowEmpty: true });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
-  const stepUp = await requireStepUp(req, user, cfg, 'group.delete', parsed.data.currentPassword);
+  const ip = extractClientIp(req, cfg);
+  const stepUp = await requireStepUp(
+    req,
+    user,
+    cfg,
+    'group.delete',
+    parsed.data.currentPassword ?? parsed.data.password,
+    parsed.data.totp,
+  );
   if (stepUp) return stepUp;
 
   try {

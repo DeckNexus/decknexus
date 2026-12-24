@@ -24,10 +24,18 @@ const PatchSchema = z
     action: z.enum(['rename', 'expire', 'quarantine', 'unquarantine', 'block']),
     name: z.string().trim().min(1).max(63).optional(),
     currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
   })
   .strict();
 
-const DeleteSchema = z.object({ currentPassword: z.string().min(1).max(256).optional() }).strict();
+const DeleteSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
+  })
+  .strict();
 
 async function findAccessibleNode(
   hs: HeadscaleClient,
@@ -55,14 +63,21 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     invalidMessage: 'Invalid device update request',
   });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const action = parsed.data.action;
 
   if (['quarantine', 'unquarantine', 'block'].includes(action) && !user.isAdmin) {
     return jsonError('Only administrators can quarantine, release, or block devices.', 403);
   }
   if (action === 'block' || action === 'quarantine') {
-    const stepUp = await requireStepUp(req, user, cfg, `device.${action}`, parsed.data.currentPassword);
+    const stepUp = await requireStepUp(
+      req,
+      user,
+      cfg,
+      `device.${action}`,
+      parsed.data.currentPassword ?? parsed.data.password,
+      parsed.data.totp,
+    );
     if (stepUp) return stepUp;
   }
 
@@ -194,10 +209,17 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
   const { id } = await context.params;
   const parsed = await parseJsonBody(req, DeleteSchema, { maxBytes: 4096, allowEmpty: true });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
 
   if (user.isAdmin) {
-    const stepUp = await requireStepUp(req, user, cfg, 'device.delete', parsed.data.currentPassword);
+    const stepUp = await requireStepUp(
+      req,
+      user,
+      cfg,
+      'device.delete',
+      parsed.data.currentPassword ?? parsed.data.password,
+      parsed.data.totp,
+    );
     if (stepUp) return stepUp;
   }
 

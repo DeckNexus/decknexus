@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { parseJsonBody } from '@/lib/api';
 import { z } from 'zod';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
@@ -57,16 +58,11 @@ export async function POST(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = RequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'prefix is required' }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, RequestSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'prefix is required',
+  });
+  if (!parsed.ok) return parsed.response;
 
   const delivery = await notify('access.requested', {
     username: user.username,
@@ -81,7 +77,7 @@ export async function POST(req: Request) {
       actor: user.username,
       action: 'access.request',
       target: parsed.data.prefix,
-      sourceIp: extractClientIp(req),
+      sourceIp: extractClientIp(req, cfg),
       ...mapAuditOutcome(delivery.delivered ? 'ok' : delivery.skipped ? 'no-webhook' : 'delivery-failed'),
     },
     cfg,
