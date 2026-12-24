@@ -22,8 +22,12 @@ export class ApiError extends Error {
   }
 }
 
-/** Ask the mounted StepUpProvider for the current password (§4.5). */
-function requestStepUp(): Promise<boolean> {
+/**
+ * Ask the mounted StepUpProvider to re-authenticate (§4.5). `mfaEnabled`
+ * comes from the 403 step_up_required body (lib/step-up.ts) and decides
+ * whether the dialog offers an authenticator-code path at all.
+ */
+function requestStepUp(mfaEnabled = false): Promise<boolean> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') return resolve(false);
     let settled = false;
@@ -33,7 +37,7 @@ function requestStepUp(): Promise<boolean> {
         resolve(v);
       }
     };
-    window.dispatchEvent(new CustomEvent('decknexus:step-up', { detail: { resolve: done } }));
+    window.dispatchEvent(new CustomEvent('decknexus:step-up', { detail: { resolve: done, mfaEnabled } }));
     // No provider mounted (shouldn't happen in the portal): don't hang.
     setTimeout(() => done(false), 120_000);
   });
@@ -63,7 +67,7 @@ export async function apiFetch<T = Record<string, unknown>>(
   if (!res.ok) {
     const code = typeof data.code === 'string' ? data.code : undefined;
     if (res.status === 403 && code === 'step_up_required' && !retriedAfterStepUp && path !== '/api/auth/step-up') {
-      const ok = await requestStepUp();
+      const ok = await requestStepUp(data.mfaEnabled === true);
       if (ok) return apiFetch<T>(path, init, true);
     }
     throw new ApiError(
@@ -437,7 +441,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 /* ---------------- Step-up re-auth dialog (§4.5) ---------------- */
 
 export function StepUpProvider({ children }: { children: ReactNode }) {
-  const [pending, setPending] = useState<{ resolve: (v: boolean) => void } | null>(null);
+  const [pending, setPending] = useState<{ resolve: (v: boolean) => void; mfaEnabled: boolean } | null>(null);
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'password' | 'totp'>('password');
   const [code, setCode] = useState('');
@@ -446,12 +450,12 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ resolve: (v: boolean) => void }>).detail;
+      const detail = (e as CustomEvent<{ resolve: (v: boolean) => void; mfaEnabled?: boolean }>).detail;
       setPassword('');
       setCode('');
       setMode('password');
       setError('');
-      setPending({ resolve: detail.resolve });
+      setPending({ resolve: detail.resolve, mfaEnabled: detail.mfaEnabled === true });
     };
     window.addEventListener('decknexus:step-up', handler);
     return () => window.removeEventListener('decknexus:step-up', handler);
@@ -473,11 +477,15 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       const res = await fetch('/api/auth/step-up', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'totp' ? { code: code.trim() } : { currentPassword: password }),
+        // Backend contract (api/auth/step-up): {currentPassword} | {totp},
+        // where totp is a TOTP or single-use recovery code.
+        body: JSON.stringify(mode === 'totp' ? { totp: code.trim() } : { currentPassword: password }),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       if (!res.ok) {
         setError(typeof data.error === 'string' ? data.error : 'Verification failed');
+        // A presented TOTP/recovery code must not be replayed as-is.
+        if (mode === 'totp') setCode('');
         return;
       }
       close(true);
@@ -502,8 +510,8 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
           >
             <h2 className="font-mono text-base font-bold text-ink">Confirm your identity</h2>
             <p className="text-sm text-muted">
-              This action requires recent authentication. Re-enter your current password, or use an authenticator code
-              if MFA is enrolled.
+              This action requires recent authentication. Re-enter your current password
+              {pending.mfaEnabled ? ', or use an authenticator or recovery code' : ''}.
             </p>
             {error && (
               <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">
@@ -531,7 +539,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
               ) : (
                 <div className="space-y-1.5">
                   <label htmlFor="step-up-code" className="block text-xs font-mono text-muted">
-                    Authenticator code
+                    Authenticator or recovery code
                   </label>
                   <input
                     id="step-up-code"
@@ -540,25 +548,25 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
                     // biome-ignore lint/a11y/noAutofocus: modal dialog must move focus into itself
                     autoFocus
                     autoComplete="one-time-code"
-                    inputMode="numeric"
-                    pattern="[0-9 ]*"
-                    placeholder="123456"
+                    placeholder="123456 or XXXX-XXXX-XXXX-XXXX"
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     className="w-full px-3 py-2.5 min-h-11 rounded-lg bg-obsidian border border-border-strong focus:border-warn focus:outline-none text-sm font-mono text-ink placeholder:text-faint"
                   />
                 </div>
               )}
-              <button
-                type="button"
-                className="text-xs font-mono text-accent underline cursor-pointer min-h-11"
-                onClick={() => {
-                  setMode(mode === 'password' ? 'totp' : 'password');
-                  setError('');
-                }}
-              >
-                {mode === 'password' ? 'Use an authenticator code instead' : 'Use your password instead'}
-              </button>
+              {pending.mfaEnabled && (
+                <button
+                  type="button"
+                  className="text-xs font-mono text-accent underline cursor-pointer min-h-11"
+                  onClick={() => {
+                    setMode(mode === 'password' ? 'totp' : 'password');
+                    setError('');
+                  }}
+                >
+                  {mode === 'password' ? 'Use an authenticator code instead' : 'Use your password instead'}
+                </button>
+              )}
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => close(false)} className={btnGhost}>
                   Cancel

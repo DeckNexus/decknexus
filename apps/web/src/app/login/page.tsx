@@ -1,9 +1,9 @@
 'use client';
 
-import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, ShieldAlert, Terminal } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Lock, ShieldAlert, Terminal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { btnPrimary, Field, inputCls } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { btnGhost, btnPrimary, Field, inputCls } from '@/components/ui';
 
 interface PublicConfig {
   portalName?: string;
@@ -53,6 +53,11 @@ export default function LoginPage() {
   const [secretConfirm, setSecretConfirm] = useState('');
   const [resetId, setResetId] = useState('');
   const [showSecret, setShowSecret] = useState(false);
+  // MFA second step: set when login answers 401 code=mfa_required; the
+  // username/password above are resent with {totp} to complete sign-in.
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
+  const mfaInputRef = useRef<HTMLInputElement | null>(null);
 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -92,25 +97,61 @@ export default function LoginPage() {
     if (mode === 'reset' && !allowReset) setMode('signin');
   }, [config, mode, allowSignup, allowReset]);
 
+  // Move focus to the code field when the MFA step appears.
+  useEffect(() => {
+    if (mfaStep) mfaInputRef.current?.focus();
+  }, [mfaStep]);
+
   function switchMode(nextMode: Mode) {
     setMode(nextMode);
     setError('');
     setNotice('');
     setShowSecret(false);
+    setMfaStep(false);
+    setMfaCode('');
   }
 
-  async function onSignIn(e: React.FormEvent) {
-    e.preventDefault();
+  /** Abandon the MFA step: drop the code and the retained password. */
+  function cancelMfa() {
+    setMfaStep(false);
+    setMfaCode('');
+    setSecret('');
+    setError('');
+    setNotice('');
+  }
+
+  /**
+   * One login attempt. Without `totp`, an MFA-enabled account answers
+   * 401 {code:'mfa_required', mfaRequired:true} (no session cookie) and
+   * we advance to the code step; with `totp` (TOTP or recovery code)
+   * the same endpoint completes sign-in, or 401 {code:'mfa_failed'}.
+   */
+  async function attemptSignIn(totp?: string) {
     setError('');
     setNotice('');
     setLoading(true);
     try {
-      const password = secret;
-      const { res, data } = await postJson('/api/auth/login', { username, password });
+      const body: Record<string, string> = { username, password: secret };
+      if (totp) body.totp = totp;
+      const { res, data } = await postJson('/api/auth/login', body);
       if (!res.ok) {
+        if (res.status === 401 && (data.code === 'mfa_required' || data.mfaRequired === true)) {
+          setMfaCode('');
+          setMfaStep(true);
+          setNotice('Password accepted — enter your authenticator or recovery code to finish signing in.');
+          return;
+        }
+        if (data.code === 'mfa_failed') {
+          // Stay on the code step; a presented code must not be replayed.
+          setMfaCode('');
+          setError(serverMessage(data, 'Invalid MFA code'));
+          return;
+        }
         setError(serverMessage(data, 'Authentication failed'));
         return;
       }
+      setMfaStep(false);
+      setMfaCode('');
       router.push(next);
       router.refresh();
     } catch {
@@ -118,6 +159,18 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function onSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    await attemptSignIn();
+  }
+
+  async function onMfaSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    const totp = mfaCode.trim();
+    if (!totp) return;
+    await attemptSignIn(totp);
   }
 
   async function onSignUp(e: React.FormEvent) {
@@ -231,7 +284,7 @@ export default function LoginPage() {
           <p className="text-xs font-mono text-muted">{subtitle}</p>
         </div>
 
-        {(allowSignup || allowReset) && (
+        {(allowSignup || allowReset) && !mfaStep && (
           <div
             role="tablist"
             aria-label="Account access"
@@ -285,7 +338,44 @@ export default function LoginPage() {
           </div>
         )}
 
-        {mode === 'signin' && (
+        {mode === 'signin' && mfaStep && (
+          <form onSubmit={onMfaSignIn} aria-busy={loading} className="space-y-4">
+            <div className="space-y-1 text-center">
+              <h2 className="font-mono text-sm font-bold tracking-wider text-accent">Two-factor authentication</h2>
+              <p className="text-xs text-muted">
+                Enter the 6-digit code from your authenticator app, or a single-use recovery code, for{' '}
+                <span className="font-mono text-accent-ink">{username}</span>.
+              </p>
+            </div>
+            <Field id="login-mfa-code" label="Authenticator or recovery code">
+              <input
+                id="login-mfa-code"
+                ref={mfaInputRef}
+                type="text"
+                required
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="123456 or XXXX-XXXX-XXXX-XXXX"
+                className={inputCls}
+              />
+            </Field>
+            <button
+              type="submit"
+              disabled={loading || mfaCode.trim().length < 6}
+              className={`${btnPrimary} w-full bg-gradient-to-r from-accent to-info hover:from-accent hover:to-info text-sm`}
+            >
+              {loading ? 'Verifying…' : 'Verify & sign in'}
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </button>
+            <button type="button" onClick={cancelMfa} disabled={loading} className={`${btnGhost} w-full`}>
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Back to sign in
+            </button>
+          </form>
+        )}
+
+        {mode === 'signin' && !mfaStep && (
           <form onSubmit={onSignIn} aria-busy={loading} className="space-y-4">
             <Field id="login-username" label="Username">
               <input

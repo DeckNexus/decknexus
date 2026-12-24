@@ -28,6 +28,8 @@
     "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" }
   },
   "json": { "formatter": { "indentWidth": 2 } },
+  // Tailwind v4 directives (@theme/@apply/…) in globals.css.
+  "css": { "parser": { "tailwindDirectives": true } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "assist": { "enabled": true },
   "overrides": [
