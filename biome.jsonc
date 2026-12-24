@@ -1,10 +1,22 @@
 {
   // Biome is the lint/format tool (Improvements Plan I, Q7).
-  // Scope: whole repo incl. src/** (widened at integration).
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  // Scope: whole repo (`biome check --error-on-warnings .`); generated
+  // and vendored files are excluded below, Markdown/YAML are linted but
+  // not reformatted (hand-maintained docs/workflows; Biome's md/yml
+  // formatters would churn them for no signal).
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!catalog.json", "!catalog.schema.json", "!pnpm-lock.yaml", "!docs/**"]
+    "includes": [
+      "**",
+      "!catalog.json",
+      "!catalog.schema.json",
+      "!pnpm-lock.yaml",
+      "!docs",
+      "!**/coverage",
+      "!**/.next",
+      "!apps/web/next-env.d.ts"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -17,5 +29,48 @@
   },
   "json": { "formatter": { "indentWidth": 2 } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
-  "assist": { "enabled": true }
+  "assist": { "enabled": true },
+  "overrides": [
+    {
+      "includes": ["**/*.md", "**/*.yml", "**/*.yaml"],
+      "formatter": { "enabled": false }
+    },
+    {
+      // Plan II Slice C: --error-on-warnings is on, but these warnings
+      // live in Slice A/B files. Downgraded to info per file+rule (not
+      // globally) so new warnings elsewhere still fail CI. Remove each
+      // entry when its owner fixes the site:
+      // - noImgElement: QR data-URL <img> (next/image cannot optimize
+      //   data URLs); Slice B to confirm/suppress inline.
+      // - noNonNullAssertion / useOptionalChain / noUnusedVariables:
+      //   Slice A backend files.
+      // - noImportantStyles: Slice B theme work in globals.css.
+      "includes": [
+        "apps/web/src/app/(portal)/decks/page.tsx",
+        "apps/web/src/app/(portal)/watches/page.tsx",
+        "apps/web/src/components/OnboardingWizard.tsx"
+      ],
+      "linter": { "rules": { "performance": { "noImgElement": "info" } } }
+    },
+    {
+      "includes": [
+        "apps/web/src/app/api/decks/preauth/route.ts",
+        "apps/web/src/app/api/decks/register/route.ts",
+        "apps/web/src/app/api/watches/phone-key/route.ts"
+      ],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "info" } } }
+    },
+    {
+      "includes": ["apps/web/src/app/api/health/readiness/route.ts"],
+      "linter": { "rules": { "correctness": { "noUnusedVariables": "info" } } }
+    },
+    {
+      "includes": ["apps/web/src/lib/config.ts", "apps/web/src/lib/ldap.ts"],
+      "linter": { "rules": { "complexity": { "useOptionalChain": "info" } } }
+    },
+    {
+      "includes": ["apps/web/src/app/globals.css"],
+      "linter": { "rules": { "complexity": { "noImportantStyles": "info" } } }
+    }
+  ]
 }
