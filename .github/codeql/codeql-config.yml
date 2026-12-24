@@ -1,0 +1,30 @@
+name: "DeckNexus CodeQL config"
+
+# Query suite is set in .github/workflows/codeql.yml (security-extended).
+# This file deliberately contains NO query-filters exclusions and NO
+# paths-ignore entries:
+#
+# The six known false positives (alerts #15-#20, reopened by the
+# monorepo move because UI dismissals do not follow file renames) are
+# suppressed at the exact sink with in-code `// codeql[<query-id>]`
+# comments, each carrying its justification:
+#
+#   js/user-controlled-bypass    apps/web/src/lib/step-up.ts
+#     Presence of a password to verify is not a grant; only fresh
+#     auth_time or a successful rate-limited verification grants.
+#   js/http-to-file-access       apps/web/src/lib/policy.ts
+#                                apps/web/src/lib/state-file.ts
+#                                apps/web/src/lib/audit.ts
+#     Operator-configured state-file paths (env/config), never
+#     request-controlled paths.
+#   js/insufficient-password-hash apps/web/src/lib/session.ts
+#                                apps/web/src/lib/notifications.ts
+#     SHA-256 kid fingerprint / webhook HMAC, not password storage.
+#
+# CodeQL query-filters match query metadata only — they cannot scope
+# an exclusion to a path, so excluding any of these three queries here
+# would blind the whole repo to real future findings. Instead the
+# workflow's dismiss-alerts step dismisses exactly the results whose
+# SARIF entry carries a suppression from those in-code comments.
+# A new alert at an un-annotated site is real signal: fix it, or add a
+# justified suppression comment in the same PR. See SECURITY.md.

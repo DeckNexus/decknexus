@@ -8,8 +8,10 @@ Axonwall's OpenLDAP directory and Headscale ACL policy engine.
 Requires the **Headscale** plugin (`headscale`) to be enabled on the
 Axonwall appliance — declared in `plugin.json` `dependencies`. The portal
 also needs **Node.js >= 22** on the appliance (`packages` installs the
-distro `nodejs`; verify `node --version` reports v22.x, the standalone
-bundle does not run on older majors).
+distro `nodejs`; the catalog schema has no version-pin syntax for
+distro packages, so the install hook checks `node --version` and
+fails loudly below v22 — the standalone bundle does not run on older
+majors).
 
 ## Features
 
@@ -24,8 +26,20 @@ bundle does not run on older majors).
 
 The plugin compiler emits configuration only — env file
 (`/etc/axonwall/decknexus/decknexus.env`, 0600), Caddy vhost, and an
-optional WAN 443 nftables rule. Installing the portal itself is the
-appliance's job, following `deploy/INSTALL.md` in the release tarball:
+optional WAN 443 nftables rule. Installing the portal itself is done
+by the install hook (`deploy/install-decknexus.sh`, shipped in the
+release tarball and the repo), which the appliance runs when the
+plugin is enabled:
+
+```bash
+sudo deploy/install-decknexus.sh --version vX.Y.Z
+```
+
+It verifies Node >= 22, downloads the tarball + `SHA256SUMS` (+ cosign
+bundle when cosign is present), verifies, unpacks to `/opt/decknexus`
+(keeping the previous tree for rollback), creates the service user,
+and enables the unit. Manual equivalent, following
+`deploy/INSTALL.md`:
 
 1. Unpack the verified release tarball to `/opt/decknexus`
    (`SHA256SUMS` + cosign bundle ship with every release).
@@ -38,9 +52,9 @@ appliance's job, following `deploy/INSTALL.md` in the release tarball:
    - `session.secret` — session signing secret, >= 32 random characters
 4. Install `deploy/systemd/decknexus.service` and enable it.
 
-Until a first-class install hook exists, treat these steps as part of
-enabling the plugin; the service fails fast with a journal message if
-the bundle or session secret is missing.
+If the hook has not run, the service fails fast with a journal
+message naming the missing bundle/secret and the hook to run — there
+is no silent broken unit.
 
 ## Configuration
 

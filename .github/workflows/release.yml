@@ -53,17 +53,25 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Next.js standalone bundle
+        env:
+          DECKNEXUS_BUILD_VERSION: ${{ github.ref_name }}
+          DECKNEXUS_BUILD_COMMIT: ${{ github.sha }}
         run: pnpm build
 
       - name: Package standalone archive
         run: |
           TAG="${GITHUB_REF_NAME}"
           STAGE="dist/decknexus-${TAG}"
-          mkdir -p "${STAGE}/.next" "${STAGE}/deploy/systemd"
-          cp -r .next/standalone/. "${STAGE}/"
-          cp -r .next/static "${STAGE}/.next/static"
-          if [ -d public ]; then cp -r public "${STAGE}/public"; fi
+          mkdir -p "${STAGE}/apps/web/.next" "${STAGE}/deploy/systemd"
+          # Standalone bundle nests the server at apps/web/server.js
+          # (outputFileTracingRoot = repo root); keep that layout in the
+          # tarball — pnpm symlinks in the bundle are depth-relative.
+          cp -r apps/web/.next/standalone/. "${STAGE}/"
+          cp -r apps/web/.next/static "${STAGE}/apps/web/.next/static"
+          if [ -d apps/web/public ]; then cp -r apps/web/public "${STAGE}/apps/web/public"; fi
+          test -f "${STAGE}/apps/web/server.js"
           cp deploy/systemd/decknexus.service "${STAGE}/deploy/systemd/"
+          cp deploy/install-decknexus.sh "${STAGE}/deploy/"
           cp deploy/INSTALL.md "${STAGE}/INSTALL.md"
           cp .env.example "${STAGE}/.env.example"
           cp README.md CHANGELOG.md LICENSE "${STAGE}/"
@@ -75,7 +83,7 @@ jobs:
       - name: Generate SPDX SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          path: .
+          path: dist/decknexus-${{ github.ref_name }}-linux-${{ matrix.arch }}.tar.gz
           format: spdx-json
           output-file: dist/sbom-linux-${{ matrix.arch }}.spdx.json
           upload-artifact: false
@@ -127,7 +135,7 @@ jobs:
           cat SHA256SUMS
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             dist/decknexus-*.tar.gz

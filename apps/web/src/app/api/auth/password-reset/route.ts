@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
 import { issueToken } from '@/lib/invites';
@@ -41,18 +42,13 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = ResetRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: 'Username or email is required.' }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, ResetRequestSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'Username or email is required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg);
   const generic = NextResponse.json(
     { ok: true, message: 'If that account exists, a reset link has been sent.' },
     { headers: { 'Cache-Control': 'no-store' } },
@@ -88,7 +84,7 @@ export async function POST(req: Request) {
 
     const ttlMinutes = cfg.passwordResetTtlMinutes;
     const issued = await issueToken({ purpose: 'password-reset', username, email: profile.email, ttlMinutes }, cfg);
-    const resetUrl = `${cfg.publicUrl}/password-reset?token=${encodeURIComponent(issued.token)}`;
+    const resetUrl = `${cfg.publicUrl}/password-reset#token=${encodeURIComponent(issued.token)}`;
     const delivery = await notify('auth.password_reset', {
       username,
       email: profile.email,

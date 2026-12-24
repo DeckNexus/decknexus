@@ -1,0 +1,44 @@
+# Integration harness services: real Headscale + real OpenLDAP (slapd).
+# Used by run.sh locally and .github/workflows/integration.yml nightly.
+# Throwaway credentials only — never reuse outside this harness.
+services:
+  headscale:
+    image: headscale/headscale:0.29.8
+    command: serve
+    ports:
+      - '127.0.0.1:8080:8080'
+    volumes:
+      - ./headscale-config.yaml:/etc/headscale/config.yaml:ro
+      - headscale-data:/var/lib/headscale
+    healthcheck:
+      test: ['CMD', 'headscale', 'health']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  slapd:
+    image: osixia/openldap:1.5.0
+    command: --copy-service
+    environment:
+      LDAP_ORGANISATION: DeckNexus Integration
+      LDAP_DOMAIN: axonwall.local
+      LDAP_BASE_DN: dc=axonwall,dc=local
+      LDAP_ADMIN_PASSWORD: integration-admin-password
+      LDAP_CONFIG_PASSWORD: integration-config-password
+      LDAP_TLS: 'false'
+    ports:
+      - '127.0.0.1:389:389'
+    volumes:
+      - ./seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-decknexus-seed.ldif:ro
+      - slapd-data:/var/lib/ldap
+      - slapd-config:/etc/ldap/slapd.d
+    healthcheck:
+      test: ['CMD', 'ldapsearch', '-x', '-H', 'ldap://127.0.0.1', '-b', 'dc=axonwall,dc=local', '-D', 'cn=admin,dc=axonwall,dc=local', '-w', 'integration-admin-password', '(uid=alice)', 'uid']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  headscale-data:
+  slapd-data:
+  slapd-config:

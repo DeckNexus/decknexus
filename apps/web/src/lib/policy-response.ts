@@ -4,6 +4,7 @@ import type { DeckNexusConfig } from './config';
 import { LdapDirectoryClient } from './ldap';
 import { notify } from './notifications';
 import { loadGroupAccessRules, PolicySyncError, syncPolicyToHeadscale } from './policy';
+import { listLdapUsers } from './users-admin';
 
 /**
  * Run policy sync after an LDAP mutation and surface failure as 502 with
@@ -15,10 +16,24 @@ export async function syncAfterMutation(
   actor: string,
   opts: { force?: boolean } = {},
 ): Promise<{ errorResponse: NextResponse | null; policySync: string; warnings: string[] }> {
+  if (cfg.authMode === 'standalone') {
+    // No directory to compile from: never push an empty-group policy.
+    // Surface the disabled state honestly instead of pretending (P2-11).
+    return { errorResponse: null, policySync: 'disabled', warnings: ['policy sync disabled in standalone mode'] };
+  }
   try {
     const ldap = new LdapDirectoryClient(cfg);
-    const [groups, rules] = await Promise.all([ldap.listGroups(), loadGroupAccessRules(cfg)]);
-    const result = await syncPolicyToHeadscale(groups, rules, cfg, { actor, force: opts.force });
+    const [groups, rules, users] = await Promise.all([
+      ldap.listGroups(),
+      loadGroupAccessRules(cfg),
+      listLdapUsers(cfg),
+    ]);
+    const excludeMembers = new Set(users.filter((u) => u.disabled).map((u) => u.username.toLowerCase()));
+    const result = await syncPolicyToHeadscale(groups, rules, cfg, {
+      actor,
+      force: opts.force,
+      excludeMembers,
+    });
     if (result.policySync === 'ok') {
       void notify('acl.changed', { actor, policySync: result.policySync, hash: result.hash });
     }

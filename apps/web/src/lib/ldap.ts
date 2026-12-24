@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { Attribute, Change, Client } from 'ldapts';
 import { assertSecureLdapUrl, type DeckNexusConfig, loadConfig } from './config';
 import { logger } from './logger';
+import { recordUpstreamAttempt } from './metrics';
 import { screenNewPassword } from './password';
 import { withKeyedLock } from './state-file';
 
@@ -18,6 +19,19 @@ export interface LdapUserRecord {
   displayName: string;
   email?: string;
   groups: string[];
+  /** shadowExpire in the past or pwdAccountLockedTime set (Plan II P1-3). */
+  disabled: boolean;
+}
+
+/** shadowExpire in the past (days since epoch) or pwdAccountLockedTime set. */
+export function isLdapEntryDisabled(shadowExpire: unknown, pwdAccountLockedTime: unknown): boolean {
+  const locked = asStringArray(pwdAccountLockedTime)[0];
+  if (locked) return true;
+  const raw = asStringArray(shadowExpire)[0];
+  if (!raw) return false;
+  const days = Number.parseInt(raw, 10);
+  if (!Number.isFinite(days) || days < 0) return false;
+  return days * 86_400_000 <= Date.now();
 }
 
 export interface LdapGroupRecord {
@@ -192,7 +206,7 @@ export class LdapDirectoryClient {
   }
 
   private createClient(): Client {
-    assertSecureLdapUrl(this.cfg.ldapUrl, this.cfg.allowInsecureLdap);
+    assertSecureLdapUrl(this.cfg.ldapUrl, this.cfg.allowInsecureLdap, this.cfg.ldapStartTls);
     return new Client({
       url: this.cfg.ldapUrl,
       timeout: 8000,
@@ -207,26 +221,57 @@ export class LdapDirectoryClient {
     }
   }
 
+  /**
+   * Upstream metrics for one LDAP operation (service="ldap" in the
+   * shared upstream counters/summary + dependency_up gauge). Expected
+   * credential failures pass countsAsError=false: they are auth
+   * outcomes, not directory health.
+   */
+  private async trackLdap<T>(
+    method: string,
+    fn: () => Promise<T>,
+    opts: { isExpectedFailure?: (err: unknown) => boolean } = {},
+  ): Promise<T> {
+    const started = Date.now();
+    try {
+      const result = await fn();
+      recordUpstreamAttempt({ service: 'ldap', method, latencyMs: Date.now() - started });
+      return result;
+    } catch (err) {
+      const expected = opts.isExpectedFailure?.(err) ?? false;
+      recordUpstreamAttempt({
+        service: 'ldap',
+        method,
+        latencyMs: Date.now() - started,
+        errorStatus: 'error',
+        countsAsError: !expected,
+      });
+      throw err;
+    }
+  }
+
   private async withServiceBind<T>(fn: (client: Client) => Promise<T>): Promise<T> {
     // Fail closed: no silent anonymous bind feeding policy compilation.
     if (!this.cfg.ldapBindDn || !this.cfg.ldapBindPassword) {
       throw new Error('LDAP service bind credentials are not configured');
     }
-    const client = this.createClient();
-    try {
-      await this.maybeStartTls(client);
-      await client.bind(this.cfg.ldapBindDn, this.cfg.ldapBindPassword);
-      return await fn(client);
-    } finally {
-      await client.unbind().catch(() => undefined);
-    }
+    return this.trackLdap('service_bind', async () => {
+      const client = this.createClient();
+      try {
+        await this.maybeStartTls(client);
+        await client.bind(this.cfg.ldapBindDn, this.cfg.ldapBindPassword);
+        return await fn(client);
+      } finally {
+        await client.unbind().catch(() => undefined);
+      }
+    });
   }
 
   private async findUserEntry(client: Client, username: string) {
     const { searchEntries } = await client.search(this.cfg.ldapUsersOu, {
       scope: 'sub',
       filter: `(uid=${escapeLdapFilterValue(username)})`,
-      attributes: ['uid', 'cn', 'displayName', 'mail'],
+      attributes: ['uid', 'cn', 'displayName', 'mail', 'shadowExpire', 'pwdAccountLockedTime'],
     });
     if (searchEntries.length > 1) {
       throw new Error(`Ambiguous LDAP identity: multiple entries for uid=${username}`);
@@ -246,6 +291,7 @@ export class LdapDirectoryClient {
       displayName: asStringArray(entry.displayName)[0] || asStringArray(entry.cn)[0] || canonicalUsername,
       email: asStringArray(entry.mail)[0],
       groups,
+      disabled: isLdapEntryDisabled(entry.shadowExpire, entry.pwdAccountLockedTime),
     };
   }
 
@@ -263,8 +309,19 @@ export class LdapDirectoryClient {
 
     const userClient = this.createClient();
     try {
-      await this.maybeStartTls(userClient);
-      await userClient.bind(profile.dn, password);
+      await this.trackLdap(
+        'user_bind',
+        async () => {
+          await this.maybeStartTls(userClient);
+          await userClient.bind(profile.dn, password);
+        },
+        {
+          isExpectedFailure: (err) => {
+            const e = err as { code?: unknown; name?: unknown };
+            return e?.code === 49 || e?.name === 'InvalidCredentialsError';
+          },
+        },
+      );
     } catch (err: unknown) {
       const code = (err as { code?: unknown; name?: unknown })?.code;
       const name = (err as { name?: unknown })?.name;
@@ -277,16 +334,68 @@ export class LdapDirectoryClient {
     } finally {
       await userClient.unbind().catch(() => undefined);
     }
+    // Disabled accounts fail closed even with a correct password. Checked
+    // after the bind so disabled vs wrong-password stays indistinguishable.
+    if (profile.disabled) return null;
     return profile;
   }
 
-  async getUserProfile(rawUsername: string): Promise<LdapUserRecord | null> {
+  /**
+   * Profile lookup. Disabled accounts return null by default (fail-closed
+   * session refresh path); admin flows that must see disabled users
+   * (enable, reset, existence checks) pass allowDisabled.
+   */
+  async getUserProfile(rawUsername: string, opts: { allowDisabled?: boolean } = {}): Promise<LdapUserRecord | null> {
     const username = assertValidLdapIdent(rawUsername, 'username');
-    return this.withServiceBind(async (client) => {
+    const profile = await this.withServiceBind(async (client) => {
       const entry = await this.findUserEntry(client, username);
       if (!entry) return null;
       const groups = await this.getUserGroupsWithClient(client, username);
       return this.recordFromEntry(entry, username, groups);
+    });
+    if (profile?.disabled && !opts.allowDisabled) return null;
+    return profile;
+  }
+
+  /** Slice B (account profile API): update display name / email. */
+  async updateUserProfile(
+    rawUsername: string,
+    profile: { displayName: string; email?: string },
+  ): Promise<LdapUserRecord> {
+    const username = assertValidLdapIdent(rawUsername, 'username');
+    const displayName = profile.displayName.trim().slice(0, 128);
+    if (!displayName) throw new Error('Display name is required');
+    return this.withServiceBind(async (client) => {
+      const entry = await this.findUserEntry(client, username);
+      if (!entry) throw new Error(`User "${username}" does not exist in the directory`);
+      const dn = String(entry.dn);
+      const changes = [
+        new Change({
+          operation: 'replace',
+          modification: new Attribute({ type: 'displayName', values: [displayName] }),
+        }),
+        new Change({ operation: 'replace', modification: new Attribute({ type: 'cn', values: [displayName] }) }),
+      ];
+      if (profile.email !== undefined) {
+        changes.push(
+          profile.email.trim()
+            ? new Change({
+                operation: 'replace',
+                modification: new Attribute({ type: 'mail', values: [profile.email.trim()] }),
+              })
+            : new Change({ operation: 'delete', modification: new Attribute({ type: 'mail', values: [] }) }),
+        );
+      }
+      await client.modify(dn, changes);
+      const groups = await this.getUserGroupsWithClient(client, username);
+      return {
+        username,
+        dn,
+        displayName,
+        email: profile.email?.trim() || undefined,
+        groups,
+        disabled: isLdapEntryDisabled(entry.shadowExpire, entry.pwdAccountLockedTime),
+      };
     });
   }
 
@@ -437,24 +546,26 @@ export class LdapDirectoryClient {
 
     const userClient = this.createClient();
     try {
-      await this.maybeStartTls(userClient);
-      await userClient.bind(verified.dn, currentPassword);
-      try {
-        // RFC 3062 Password Modify extended operation.
-        await userClient.exop(
-          '1.3.6.1.4.1.4203.1.11.1',
-          encodePasswordModifyValue(verified.dn, currentPassword, newPassword),
-        );
-      } catch (err) {
-        logger.warn('RFC3062 password modify failed; falling back to userPassword replace', { error: err });
-        await userClient.modify(
-          verified.dn,
-          new Change({
-            operation: 'replace',
-            modification: new Attribute({ type: 'userPassword', values: [newPassword] }),
-          }),
-        );
-      }
+      await this.trackLdap('password_modify', async () => {
+        await this.maybeStartTls(userClient);
+        await userClient.bind(verified.dn, currentPassword);
+        try {
+          // RFC 3062 Password Modify extended operation.
+          await userClient.exop(
+            '1.3.6.1.4.1.4203.1.11.1',
+            encodePasswordModifyValue(verified.dn, currentPassword, newPassword),
+          );
+        } catch (err) {
+          logger.warn('RFC3062 password modify failed; falling back to userPassword replace', { error: err });
+          await userClient.modify(
+            verified.dn,
+            new Change({
+              operation: 'replace',
+              modification: new Attribute({ type: 'userPassword', values: [newPassword] }),
+            }),
+          );
+        }
+      });
     } finally {
       await userClient.unbind().catch(() => undefined);
     }

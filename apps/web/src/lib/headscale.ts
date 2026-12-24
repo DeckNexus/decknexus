@@ -22,6 +22,14 @@ export interface HeadscaleNode {
   createdAt?: string;
   forcedTags: string[];
   validTags: string[];
+  /** Slice B drawer enrichment from Headscale hostInfo/routes (optional). */
+  hostname?: string;
+  os?: string;
+  osVersion?: string;
+  clientVersion?: string;
+  endpoints?: string[];
+  availableRoutes?: string[];
+  approvedRoutes?: string[];
 }
 
 export interface HeadscalePreAuthKey {
@@ -58,6 +66,22 @@ export function extractNodeRegistrationKey(rawInput: string): string {
     throw new Error('Invalid node registration key format');
   }
   return candidate;
+}
+
+/** Extract drawer fields (OS/version/endpoint/routes) from a raw node. */
+function nodeHostFields(n: Record<string, unknown>): Partial<HeadscaleNode> {
+  const host = (n.hostInfo ?? n.host_info ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  const arr = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+  return {
+    hostname: str(host.Hostname ?? host.hostname),
+    os: str(host.OS ?? host.os),
+    osVersion: str(host.OSVersion ?? host.osVersion),
+    clientVersion: str(host.IPNVersion ?? host.ipnVersion ?? n.clientVersion),
+    endpoints: arr(n.endpoints),
+    availableRoutes: arr(n.availableRoutes),
+    approvedRoutes: arr(n.approvedRoutes),
+  };
 }
 
 const nodesCache = new TtlCache<HeadscaleNode[]>(5_000);
@@ -157,6 +181,7 @@ export class HeadscaleClient {
         createdAt: typeof n.createdAt === 'string' ? n.createdAt : undefined,
         forcedTags: Array.isArray(n.forcedTags) ? n.forcedTags.map(String) : [],
         validTags: Array.isArray(n.validTags) ? n.validTags.map(String) : [],
+        ...nodeHostFields(n),
       };
     });
   }
@@ -164,6 +189,13 @@ export class HeadscaleClient {
   async registerNode(rawUser: string, rawKeyOrCommand: string): Promise<HeadscaleNode> {
     const user = await this.ensureUser(rawUser);
     const key = extractNodeRegistrationKey(rawKeyOrCommand);
+    // NOTE (Plan II P3, deferred): Headscale's register endpoint takes
+    // user+key as query parameters only (grpc-gateway binding; no JSON
+    // body variant in the v0.2x API surface this client targets), so the
+    // registration key necessarily transits the query string to the
+    // loopback/operator-configured Headscale API. It is never logged by
+    // DeckNexus (upstreamJson logs path only on retry — see http.ts
+    // redaction of query strings).
     const data = await this.request<{ node?: Record<string, unknown> }>(
       `/api/v1/node/register?user=${encodeURIComponent(user.name)}&key=${encodeURIComponent(key)}`,
       { method: 'POST' },
@@ -253,7 +285,12 @@ export class HeadscaleClient {
   }
 
   async listPreAuthKeys(rawUser: string): Promise<HeadscalePreAuthKey[]> {
-    const user = await this.ensureUser(rawUser);
+    // Read path must not mutate: previously this ensureUser()d, so a GET
+    // created Headscale users as a side effect (Plan II P3). Unknown
+    // user simply has no keys.
+    const name = sanitizeHeadscaleUsername(rawUser);
+    const user = (await this.listUsers()).find((u) => u.name.toLowerCase() === name);
+    if (!user) return [];
     const data = await this.request<{ preAuthKeys?: Array<Record<string, unknown>> }>(
       `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`,
     );

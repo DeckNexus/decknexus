@@ -24,6 +24,7 @@ export async function GET(req: Request) {
         limit: Number.isFinite(limitRaw) ? limitRaw : undefined,
         action: url.searchParams.get('action') || undefined,
         actor: url.searchParams.get('actor') || undefined,
+        since: url.searchParams.get('since') || undefined,
       },
       cfg,
     );

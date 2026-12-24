@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { loadConfig } from '@/lib/config';
 import { HeadscaleClient } from '@/lib/headscale';
 import { LdapDirectoryClient } from '@/lib/ldap';
@@ -32,19 +33,11 @@ export async function POST(req: Request) {
   const user = await getSessionUser(cfg);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = SimulateSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'username or nodeId, destination, and port (1..65535) are required' },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody(req, SimulateSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'username or nodeId, destination, and port (1..65535) are required',
+  });
+  if (!parsed.ok) return parsed.response;
   const { destination, port } = parsed.data;
 
   try {

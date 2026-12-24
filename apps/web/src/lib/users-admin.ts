@@ -1,7 +1,9 @@
 import { Attribute, Change, Client } from 'ldapts';
 import { assertSecureLdapUrl, type DeckNexusConfig, loadConfig } from './config';
 import { HeadscaleClient } from './headscale';
-import { assertValidLdapIdent, LdapDirectoryClient } from './ldap';
+import { findIdentityCollision } from './ident';
+import { assertValidLdapIdent, isLdapEntryDisabled, LdapDirectoryClient } from './ldap';
+import { screenNewPassword } from './password';
 import { effectiveNodeOwner, loadQuarantineMap } from './quarantine';
 
 /**
@@ -31,7 +33,7 @@ function asStringArray(val: unknown): string[] {
 }
 
 async function withServiceBind<T>(cfg: DeckNexusConfig, fn: (client: Client) => Promise<T>): Promise<T> {
-  assertSecureLdapUrl(cfg.ldapUrl, cfg.allowInsecureLdap);
+  assertSecureLdapUrl(cfg.ldapUrl, cfg.allowInsecureLdap, cfg.ldapStartTls);
   if (!cfg.ldapBindDn || !cfg.ldapBindPassword) {
     throw new Error('LDAP service bind credentials are not configured');
   }
@@ -87,12 +89,25 @@ export async function createLdapUser(
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<{ username: string; dn: string }> {
   const username = assertValidLdapIdent(opts.username, 'username').toLowerCase();
-  if (opts.password.length < 12) {
-    throw new Error('Password must be at least 12 characters');
-  }
+  // Screening choke point (Plan II P2-7): signup/invite/admin-create all
+  // funnel here, so common/username-containing passwords die here.
+  const screenError = screenNewPassword(opts.password, username);
+  if (screenError) throw new Error(screenError);
   const ldap = new LdapDirectoryClient(cfg);
-  const existing = await ldap.getUserProfile(username).catch(() => null);
+  const existing = await ldap.getUserProfile(username, { allowDisabled: true }).catch(() => null);
   if (existing) throw new Error(`User "${username}" already exists`);
+  // Identity-collision rejection (P1-4): alice.smith must not silently
+  // share alice-smith's Headscale user / WatchTalk tenant.
+  const allUsers = await listLdapUsers(cfg);
+  const collision = findIdentityCollision(
+    username,
+    allUsers.map((u) => u.username),
+  );
+  if (collision) {
+    throw new Error(
+      `Username "${username}" collides with existing user "${collision}" in Headscale/WatchTalk identity mapping; choose a different username`,
+    );
+  }
 
   const dn = `uid=${username},${cfg.ldapUsersOu}`;
   const displayName = (opts.displayName || username).trim().slice(0, 128) || username;
@@ -137,10 +152,10 @@ export async function adminSetUserPassword(
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<void> {
   const username = assertValidLdapIdent(rawUsername, 'username');
-  if (newPassword.length < 12) {
-    throw new Error('New password must be at least 12 characters');
-  }
-  const profile = await new LdapDirectoryClient(cfg).getUserProfile(username);
+  // Screening choke point (P2-7): reset completion funnels here.
+  const screenError = screenNewPassword(newPassword, username);
+  if (screenError) throw new Error(screenError);
+  const profile = await new LdapDirectoryClient(cfg).getUserProfile(username, { allowDisabled: true });
   if (!profile) throw new Error(`User "${username}" not found`);
   await withServiceBind(cfg, async (client) => {
     await client.modify(
@@ -290,16 +305,7 @@ export async function listAdminUsers(
   return { users: records, authMode: cfg.authMode, degraded };
 }
 
-/** shadowExpire in the past (days since epoch) or pwdAccountLockedTime set. */
-export function isLdapEntryDisabled(shadowExpire: unknown, pwdAccountLockedTime: unknown): boolean {
-  const locked = asStringArray(pwdAccountLockedTime)[0];
-  if (locked) return true;
-  const raw = asStringArray(shadowExpire)[0];
-  if (!raw) return false;
-  const days = Number.parseInt(raw, 10);
-  if (!Number.isFinite(days) || days < 0) return false;
-  return days * 86_400_000 <= Date.now();
-}
+export { isLdapEntryDisabled };
 
 /**
  * Disable/enable an LDAP account. Primary mechanism: shadowExpire
@@ -313,7 +319,7 @@ export async function setLdapUserDisabled(
   cfg: DeckNexusConfig = loadConfig(),
 ): Promise<void> {
   const username = assertValidLdapIdent(rawUsername, 'username');
-  const profile = await new LdapDirectoryClient(cfg).getUserProfile(username);
+  const profile = await new LdapDirectoryClient(cfg).getUserProfile(username, { allowDisabled: true });
   if (!profile) throw new Error(`User "${username}" not found`);
   await withServiceBind(cfg, async (client) => {
     const attempts: Array<() => Promise<void>> = [

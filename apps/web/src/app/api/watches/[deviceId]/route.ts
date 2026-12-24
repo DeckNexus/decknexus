@@ -13,7 +13,7 @@ export async function DELETE(req: Request, context: { params: Promise<{ deviceId
   if (!user) return jsonError('Unauthorized', 401);
   const { deviceId } = await context.params;
   if (!/^dev_[a-f0-9]{12}$/.test(deviceId)) return jsonError('Invalid device ID', 400);
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   try {
     await new WatchTalkAdminClient(cfg).revokeDevice(user.username, deviceId);
     auditFromRequest(req, ip, { actor: user.username, action: 'watch.revoke', target: deviceId }, cfg);

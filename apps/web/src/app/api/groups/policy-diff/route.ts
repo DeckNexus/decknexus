@@ -3,6 +3,7 @@ import { loadConfig } from '@/lib/config';
 import { LdapDirectoryClient } from '@/lib/ldap';
 import { loadGroupAccessRules, policyDiffForCurrentState } from '@/lib/policy';
 import { getSessionUser } from '@/lib/session';
+import { listLdapUsers } from '@/lib/users-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,11 +14,13 @@ export async function GET() {
   if (!user) return jsonError('Unauthorized', 401);
   if (!user.isAdmin) return jsonError('Only administrators can view the policy diff', 403);
   try {
-    const [groups, rules] = await Promise.all([
+    const [groups, rules, users] = await Promise.all([
       cfg.authMode === 'ldap' ? new LdapDirectoryClient(cfg).listGroups() : Promise.resolve([]),
       loadGroupAccessRules(cfg),
+      cfg.authMode === 'ldap' ? listLdapUsers(cfg) : Promise.resolve([]),
     ]);
-    const result = await policyDiffForCurrentState(groups, rules, cfg);
+    const excludeMembers = new Set(users.filter((u) => u.disabled).map((u) => u.username.toLowerCase()));
+    const result = await policyDiffForCurrentState(groups, rules, cfg, undefined, { excludeMembers });
     return jsonOk({
       compiled: result.compiled,
       hash: result.hash,

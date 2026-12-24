@@ -1,0 +1,51 @@
+name: Integration (Headscale + OpenLDAP)
+
+# Real-dependency smoke harness (scripts/integration/): boots Headscale
+# 0.29.8 + slapd seeded from LDIF, runs the portal in LDAP mode against
+# them, and exercises login -> policy sync -> quarantine -> route guard.
+# Nightly + manual only: it needs Docker services and is slower/flakier
+# than the unit gate, so it must not block PR verify.
+on:
+  schedule:
+    # Nightly 07:23 UTC (off the hour to avoid scheduler pile-up).
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: Integration scenario
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Next.js standalone bundle
+        run: pnpm build
+
+      - name: Run integration harness
+        run: scripts/integration/run.sh
+
+      - name: Dump service logs on failure
+        if: failure()
+        working-directory: scripts/integration
+        run: docker compose logs --tail=200 || true

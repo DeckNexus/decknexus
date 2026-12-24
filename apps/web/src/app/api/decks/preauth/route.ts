@@ -26,6 +26,8 @@ const PreAuthSchema = z
       .optional()
       .default([]),
     currentPassword: z.string().min(1).max(256).optional(),
+    password: z.string().min(1).max(256).optional(),
+    totp: z.string().trim().min(1).max(32).optional(),
   })
   .strict();
 
@@ -50,7 +52,7 @@ export async function POST(req: Request) {
     return jsonError('Only administrators can create tagged pre-auth keys.', 403);
   }
   const ttlMinutes = user.isAdmin ? parsed.data.ttlMinutes : Math.min(parsed.data.ttlMinutes, 60);
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {
@@ -62,7 +64,14 @@ export async function POST(req: Request) {
     );
   }
   if (parsed.data.reusable) {
-    const stepUp = await requireStepUp(req, user, cfg, 'preauth.reusable_mint', parsed.data.currentPassword);
+    const stepUp = await requireStepUp(
+      req,
+      user,
+      cfg,
+      'preauth.reusable_mint',
+      parsed.data.currentPassword ?? parsed.data.password,
+      parsed.data.totp,
+    );
     if (stepUp) return stepUp;
     const quota = reusableKeyLimiter.reserve(`reusable:${user.username.toLowerCase()}`);
     if (!quota.allowed) {
@@ -93,9 +102,9 @@ export async function POST(req: Request) {
     const key = result.key!;
     const command = `tailscale up --login-server=${cfg.headscalePublicUrl} --authkey=${key.key}`;
     const qrDataUrl = await QRCode.toDataURL(command, {
-      margin: 1,
+      margin: 2,
       width: 220,
-      color: { dark: '#22d3ee', light: '#07090f' },
+      color: { dark: '#000000', light: '#ffffff' },
     });
     auditFromRequest(
       req,

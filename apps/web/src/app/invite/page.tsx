@@ -7,6 +7,18 @@ import { useEffect, useState } from 'react';
 import { btnPrimary, Field, inputCls } from '@/components/ui';
 
 /** Invite accept page: target of inviteUrl (/invite?token=…). */
+
+/** Token from URL fragment so it never hits server logs; query-string
+ *  fallback for links issued before Plan II. Scrubbed from address bar. */
+function tokenFromUrl(): { token: string; username: string } {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(window.location.search);
+  const token = fragment.get('token') || query.get('token') || '';
+  const username = fragment.get('username') || query.get('username') || '';
+  if (token) window.history.replaceState(null, '', window.location.pathname);
+  return { token, username };
+}
+
 export default function InvitePage() {
   const router = useRouter();
   const [token, setToken] = useState('');
@@ -18,9 +30,8 @@ export default function InvitePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setToken(params.get('token') || '');
-    const u = params.get('username');
+    const { token: t, username: u } = tokenFromUrl();
+    setToken(t);
     if (u) setUsername(u);
   }, []);
 
@@ -62,21 +73,18 @@ export default function InvitePage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#0a0f1d]/95 border border-cyan-500/30 p-7 space-y-5">
+      <div className="w-full max-w-md rounded-2xl bg-panel/95 border border-accent/30 p-7 space-y-5">
         <div className="space-y-2 text-center">
-          <div className="mx-auto h-12 w-12 rounded-xl bg-gradient-to-br from-cyan-400/20 to-violet-500/25 border border-cyan-400/50 flex items-center justify-center">
-            <Terminal className="h-6 w-6 text-cyan-300" aria-hidden />
+          <div className="mx-auto h-12 w-12 rounded-xl bg-gradient-to-br from-accent/20 to-info/25 border border-accent/50 flex items-center justify-center">
+            <Terminal className="h-6 w-6 text-accent" aria-hidden />
           </div>
-          <h1 className="font-mono text-xl font-bold tracking-wider text-cyan-300">Accept invite</h1>
-          <p className="text-xs font-mono text-slate-300">
+          <h1 className="font-mono text-xl font-bold tracking-wider text-accent">Accept invite</h1>
+          <p className="text-xs font-mono text-muted">
             Choose a password to create your DeckNexus account. The invite link is single-use.
           </p>
         </div>
         {error && (
-          <p
-            role="alert"
-            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
-          >
+          <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">
             {error}
           </p>
         )}
@@ -123,9 +131,9 @@ export default function InvitePage() {
             {busy ? 'Creating account…' : 'Create account'}
           </button>
         </form>
-        <p className="text-center text-xs font-mono text-slate-300">
+        <p className="text-center text-xs font-mono text-muted">
           Already have an account?{' '}
-          <Link href="/login" className="text-cyan-300 underline">
+          <Link href="/login" className="text-accent underline">
             Sign in
           </Link>
         </p>

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { auditEvent, mapAuditOutcome } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { consumeToken } from '@/lib/invites';
+import { consumeToken, peekToken } from '@/lib/invites';
+import { screenNewPassword } from '@/lib/password';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { revokeAllUserSessions } from '@/lib/session';
 import { adminSetUserPassword } from '@/lib/users-admin';
@@ -25,7 +27,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Password resets require LDAP authentication mode.' }, { status: 501 });
   }
 
-  const ip = extractClientIp(req);
+  const ip = extractClientIp(req, cfg);
   const limitKey = `pw-reset-complete:${ip}`;
   const limitCheck = credentialMutationLimiter.check(limitKey);
   if (!limitCheck.allowed) {
@@ -35,20 +37,23 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = CompleteSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Reset token and a new password of at least 12 characters are required.' },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody(req, CompleteSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'Reset token and a new password of at least 12 characters are required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
+  // Peek-then-consume (P2-9): screen the new password first so a
+  // rejected password does not burn the single-use reset token.
+  const peeked = await peekToken(parsed.data.token, 'password-reset', cfg).catch(() => null);
+  if (!peeked) {
+    credentialMutationLimiter.recordFailure(limitKey);
+    return NextResponse.json({ error: 'Reset token is invalid or expired.' }, { status: 400 });
+  }
+  const screenError = screenNewPassword(parsed.data.newPassword, peeked.username);
+  if (screenError) {
+    return NextResponse.json({ error: screenError }, { status: 400 });
+  }
   const record = await consumeToken(parsed.data.token, 'password-reset', cfg).catch(() => null);
   if (!record) {
     credentialMutationLimiter.recordFailure(limitKey);

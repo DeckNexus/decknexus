@@ -62,7 +62,7 @@ export async function POST(req: Request) {
     invalidMessage: 'Valid group name is required',
   });
   if (!parsed.ok) return parsed.response;
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
 
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
   if (!mut.allowed) {

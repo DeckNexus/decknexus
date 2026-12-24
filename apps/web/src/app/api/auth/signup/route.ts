@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { parseJsonBody } from '@/lib/api';
 import { auditEvent } from '@/lib/audit';
 import { loadConfig } from '@/lib/config';
-import { consumeToken } from '@/lib/invites';
+import { findIdentityCollision } from '@/lib/ident';
+import { consumeToken, peekToken } from '@/lib/invites';
 import { assertValidLdapIdent, LdapDirectoryClient } from '@/lib/ldap';
+import { screenNewPassword } from '@/lib/password';
 import { credentialMutationLimiter, extractClientIp, sanitizePublicError } from '@/lib/security';
 import { invalidateLdapProfileCache } from '@/lib/session';
-import { createLdapUser } from '@/lib/users-admin';
+import { createLdapUser, listLdapUsers } from '@/lib/users-admin';
 
 const SignupSchema = z
   .object({
@@ -36,7 +39,7 @@ export async function POST(req: Request) {
   if (cfg.authMode !== 'ldap') {
     return NextResponse.json({ error: 'Account creation requires LDAP authentication mode.' }, { status: 501 });
   }
-  const ip = extractClientIp(req, cfg.trustedProxies);
+  const ip = extractClientIp(req, cfg);
   const limitKey = `signup:${ip}`;
   const limitCheck = credentialMutationLimiter.check(limitKey);
   if (!limitCheck.allowed) {
@@ -45,19 +48,11 @@ export async function POST(req: Request) {
       { status: 429, headers: { 'Retry-After': String(limitCheck.retryAfterSeconds) } },
     );
   }
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
-  const parsed = SignupSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Username and a password of at least 12 characters are required.' },
-      { status: 400 },
-    );
-  }
+  const parsed = await parseJsonBody(req, SignupSchema, {
+    maxBytes: 16_384,
+    invalidMessage: 'Username and a password of at least 12 characters are required.',
+  });
+  if (!parsed.ok) return parsed.response;
 
   try {
     let username = assertValidLdapIdent(parsed.data.username, 'username').toLowerCase();
@@ -66,17 +61,32 @@ export async function POST(req: Request) {
     let viaInvite = false;
 
     if (parsed.data.inviteToken) {
+      // Peek-then-consume (P2-9): a username mismatch or screened
+      // password must neither burn the token nor leak the invited
+      // username — every failure is the same generic message.
+      const peeked = await peekToken(parsed.data.inviteToken, 'invite', cfg).catch(() => null);
+      if (!peeked || peeked.username.toLowerCase() !== username) {
+        credentialMutationLimiter.recordFailure(limitKey);
+        return NextResponse.json({ error: 'Invite token is invalid or expired.' }, { status: 400 });
+      }
+      const screenError = screenNewPassword(parsed.data.password, peeked.username);
+      if (screenError) {
+        return NextResponse.json({ error: screenError }, { status: 400 });
+      }
+      const collision = findIdentityCollision(
+        peeked.username,
+        (await listLdapUsers(cfg).catch(() => [])).map((u) => u.username),
+      );
+      if (collision) {
+        return NextResponse.json(
+          { error: 'This invite cannot be completed; contact an administrator.' },
+          { status: 409 },
+        );
+      }
       const record = await consumeToken(parsed.data.inviteToken, 'invite', cfg).catch(() => null);
       if (!record) {
         credentialMutationLimiter.recordFailure(limitKey);
         return NextResponse.json({ error: 'Invite token is invalid or expired.' }, { status: 400 });
-      }
-      if (record.username.toLowerCase() !== username) {
-        credentialMutationLimiter.recordFailure(limitKey);
-        return NextResponse.json(
-          { error: `This invite is for username "${record.username}"; sign up with that username.` },
-          { status: 400 },
-        );
       }
       username = record.username.toLowerCase();
       email = record.email || email;

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { logger } from './logger';
 import { incCounter } from './metrics';
 
@@ -135,19 +136,63 @@ export function isTrustedProxy(peerIp: string, trustedProxies: string[]): boolea
 }
 
 /**
- * Client IP for rate limiting / audit (WS1 §4.5). Forwarding headers are
- * honored ONLY when the direct peer is a configured trusted proxy.
- * Next.js route handlers don't expose the socket peer, so the peer is
- * taken from `x-decknexus-peer-ip` when the reverse proxy sets it;
- * otherwise forwarding headers are trusted only if the operator listed
- * the literal entry `header` in DECKNEXUS_TRUSTED_PROXIES (documented
- * opt-in for single-proxy deployments where the origin is unreachable
- * except through that proxy). Default: ignore forwarding headers.
+ * Client IP for rate limiting / audit (WS1 §4.5, Plan II P1-1).
+ *
+ * Next.js route handlers don't expose the socket peer, so the reverse
+ * proxy asserts it via `x-decknexus-peer-ip` — but that header is
+ * client-spoofable when the origin is reachable directly, so it is
+ * honored ONLY when authenticated:
+ *   - the proxy presents the configured shared secret
+ *     (`x-decknexus-proxy-secret` == DECKNEXUS_PROXY_SHARED_SECRET), or
+ *   - the operator explicitly opted in with the literal entry `header`
+ *     in DECKNEXUS_TRUSTED_PROXIES (single-proxy deployment where the
+ *     origin is unreachable except through that proxy).
+ * Forwarding headers (cf-connecting-ip / x-forwarded-for) are honored
+ * only for an authenticated peer that is also a configured trusted
+ * proxy (or under the `header` opt-in). Unauthenticated requests get
+ * the constant '127.0.0.1' bucket — never a client-chosen value.
  */
-export function extractClientIp(req: Request, trustedProxies: string[] = []): string {
+export interface ClientIpConfig {
+  trustedProxies: string[];
+  proxySharedSecret?: string;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a);
+  const bBuf = Buffer.from(b);
+  if (aBuf.length !== bBuf.length) {
+    // Still burn a compare so length mismatch is not a fast oracle.
+    crypto.timingSafeEqual(aBuf, aBuf);
+    return false;
+  }
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
+
+/**
+ * The proxy-asserted peer IP, but only when the assertion is
+ * authenticated (shared secret match or explicit `header` opt-in).
+ * Returns null for unauthenticated/absent assertions — callers making
+ * trust decisions (e.g. metrics loopback) must use this, never the raw
+ * header.
+ */
+export function verifiedPeerIp(req: Request, cfg: ClientIpConfig | string[] = []): string | null {
+  const trustedProxies = Array.isArray(cfg) ? cfg : cfg.trustedProxies;
+  const secret = Array.isArray(cfg) ? '' : (cfg.proxySharedSecret ?? '');
   const peer = req.headers.get('x-decknexus-peer-ip')?.trim().slice(0, 64);
-  const trustHeaders = trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
-  if (trustHeaders) {
+  if (!peer) return null;
+  if (trustedProxies.includes('header')) return peer;
+  if (secret) {
+    const presented = req.headers.get('x-decknexus-proxy-secret')?.trim() ?? '';
+    if (presented && timingSafeEqualStr(presented, secret)) return peer;
+  }
+  return null;
+}
+
+export function extractClientIp(req: Request, cfg: ClientIpConfig | string[] = []): string {
+  const trustedProxies = Array.isArray(cfg) ? cfg : cfg.trustedProxies;
+  const peer = verifiedPeerIp(req, cfg);
+  const trustForwarding = trustedProxies.includes('header') || (peer ? isTrustedProxy(peer, trustedProxies) : false);
+  if (trustForwarding) {
     const cfIp = req.headers.get('cf-connecting-ip')?.trim();
     if (cfIp) return cfIp.slice(0, 64);
     const forwarded = req.headers.get('x-forwarded-for');

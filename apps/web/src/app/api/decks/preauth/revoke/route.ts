@@ -45,7 +45,7 @@ export async function DELETE(req: Request) {
         actor: user.username,
         action: 'preauth.revoke',
         target: `${targetUser}:${id}`,
-        sourceIp: extractClientIp(req),
+        sourceIp: extractClientIp(req, cfg),
         ...mapAuditOutcome('ok'),
       },
       cfg,

@@ -9,7 +9,7 @@ import { HeadscaleClient } from './headscale';
 import { isValidHeadscaleTag } from './ident';
 import type { LdapGroupRecord } from './ldap';
 import { logger } from './logger';
-import { incCounter } from './metrics';
+import { incCounter, recordPolicySync } from './metrics';
 import { loadQuarantineMap, type QuarantineRecord, userReleaseTag } from './quarantine';
 import { loadJsonState, saveJsonState, withKeyedLock } from './state-file';
 
@@ -116,6 +116,7 @@ export function compileHeadscaleAclPolicyWithWarnings(
   rules: GroupAccessRule[],
   adminGroups: string[] = ['decknexus-admins', 'axonwall-admin', 'axonwall-admins'],
   quarantineRecords: QuarantineRecord[] = [],
+  opts: { excludeMembers?: ReadonlySet<string> } = {},
 ): { policy: CompiledHeadscalePolicy; warnings: string[] } {
   const warnings: string[] = [];
   const groups: Record<string, string[]> = {};
@@ -131,9 +132,26 @@ export function compileHeadscaleAclPolicyWithWarnings(
     }
     const members: string[] = [];
     for (const m of g.members) {
-      const clean = m.trim().toLowerCase().replace(/@$/, '');
+      const trimmed = m.trim().toLowerCase();
+      // A uid containing '@' (other than the Headscale trailing form)
+      // cannot be represented in the policy; silently skipping it would
+      // quietly strip that user's access, so fail the whole sync loudly
+      // for an operator to fix the directory entry (Plan II P3).
+      if (trimmed.includes('@') && !/^[^@]+@$/.test(trimmed)) {
+        throw new Error(
+          `LDAP member uid "${m}" in group ${g.cn} contains '@' and cannot be represented in Headscale policy; rename the account or remove it from the group`,
+        );
+      }
+      const clean = trimmed.replace(/@$/, '');
       if (!VALID_MEMBER_RE.test(clean)) {
         warnings.push(`skipping invalid member "${m}" in group ${g.cn}`);
+        continue;
+      }
+      // Disabled accounts are excluded from the compiled policy so
+      // disabling revokes network access without destroying group
+      // membership (re-enable restores it). Plan II P1-3.
+      if (opts.excludeMembers?.has(clean)) {
+        warnings.push(`excluding disabled member "${clean}" in group ${g.cn}`);
         continue;
       }
       members.push(`${clean}@`);
@@ -195,8 +213,10 @@ export function compileHeadscaleAclPolicyWithWarnings(
     const dsts: string[] = [];
     for (const dest of rule.destinations) {
       for (const port of ports) {
-        // IPv6 destinations need bracket-free Headscale form dest:port; keep as-is.
-        dsts.push(`${dest}:${port}`);
+        // IPv6 destinations are bracketed so the port separator is
+        // unambiguous: [fd00::/8]:443, [::1]:*.
+        const isIpv6 = dest.includes(':') && !dest.startsWith('tag:') && !dest.startsWith('autogroup:');
+        dsts.push(isIpv6 ? `[${dest}]:${port}` : `${dest}:${port}`);
       }
     }
     if (dsts.length > 0) {
@@ -212,8 +232,9 @@ export function compileHeadscaleAclPolicy(
   rules: GroupAccessRule[],
   adminGroups: string[] = ['decknexus-admins', 'axonwall-admin', 'axonwall-admins'],
   quarantineRecords: QuarantineRecord[] = [],
+  opts: { excludeMembers?: ReadonlySet<string> } = {},
 ): CompiledHeadscalePolicy {
-  return compileHeadscaleAclPolicyWithWarnings(ldapGroups, rules, adminGroups, quarantineRecords).policy;
+  return compileHeadscaleAclPolicyWithWarnings(ldapGroups, rules, adminGroups, quarantineRecords, opts).policy;
 }
 
 export function policyHash(policy: CompiledHeadscalePolicy): string {
@@ -348,7 +369,37 @@ export async function syncPolicyToHeadscale(
   ldapGroups: LdapGroupRecord[],
   rules: GroupAccessRule[],
   cfg: DeckNexusConfig = loadConfig(),
-  opts: { actor?: string; force?: boolean; hsClient?: HeadscaleClient } = {},
+  opts: {
+    actor?: string;
+    force?: boolean;
+    hsClient?: HeadscaleClient;
+    excludeMembers?: ReadonlySet<string>;
+  } = {},
+): Promise<PolicySyncResult> {
+  // Keyed lock: concurrent mutations + the reconciler must not interleave
+  // snapshot/guardrail/push sequences (Plan II P2-11).
+  try {
+    const result = await withKeyedLock('policy-sync', () => syncPolicyToHeadscaleLocked(ldapGroups, rules, cfg, opts));
+    // 'disabled' (no Headscale key) is neither success nor failure and
+    // must not stamp last-success; 'unchanged' is a successful reconcile.
+    if (result.policySync !== 'disabled') recordPolicySync('success');
+    return result;
+  } catch (err) {
+    recordPolicySync('failure');
+    throw err;
+  }
+}
+
+async function syncPolicyToHeadscaleLocked(
+  ldapGroups: LdapGroupRecord[],
+  rules: GroupAccessRule[],
+  cfg: DeckNexusConfig,
+  opts: {
+    actor?: string;
+    force?: boolean;
+    hsClient?: HeadscaleClient;
+    excludeMembers?: ReadonlySet<string>;
+  },
 ): Promise<PolicySyncResult> {
   const quarantineMap = await loadQuarantineMap(cfg); // fail-closed (§4.2)
   const { policy: compiled, warnings } = compileHeadscaleAclPolicyWithWarnings(
@@ -356,6 +407,7 @@ export async function syncPolicyToHeadscale(
     rules,
     cfg.adminGroups,
     Object.values(quarantineMap),
+    { excludeMembers: opts.excludeMembers },
   );
   for (const w of warnings) logger.warn('policy compile warning', { warning: w });
   const hash = policyHash(compiled);
@@ -395,7 +447,12 @@ export async function syncPolicyToHeadscale(
 
   const hs = opts.hsClient ?? new HeadscaleClient(cfg);
   try {
-    const currentRaw = await hs.getPolicy().catch(() => '');
+    // Fail closed: a getPolicy failure must NOT look like an empty live
+    // policy — that skipped the snapshot + shrink/admin guardrails and
+    // pushed blind (Plan II P1-2). The error lands in the catch below,
+    // marks dirty, and the reconciler retries. A genuinely empty policy
+    // ('') still flows through as empty.
+    const currentRaw = await hs.getPolicy();
     const current = parsePolicyText(currentRaw);
     const diff = computePolicyDiff(currentRaw, compiled);
 
@@ -437,7 +494,6 @@ export async function syncPolicyToHeadscale(
     await hs.setPolicy(jsonText);
     await clearPolicyDirty(cfg);
     await writeLocal();
-    incCounter('decknexus_policy_sync_total', { outcome: 'success' });
     audit(
       {
         actor: opts.actor ?? 'system',
@@ -451,7 +507,6 @@ export async function syncPolicyToHeadscale(
     if (err instanceof PolicySyncError) throw err;
     const reason = err instanceof Error ? err.message : String(err);
     await markPolicyDirty(cfg, reason, hash);
-    incCounter('decknexus_policy_sync_total', { outcome: 'failure' });
     audit({ actor: opts.actor ?? 'system', action: 'policy.sync', outcome: 'failure', detail: { hash, reason } }, cfg);
     throw new PolicySyncError(`Policy sync to Headscale failed: ${reason}`, compiled);
   }
@@ -463,6 +518,7 @@ export async function policyDiffForCurrentState(
   rules: GroupAccessRule[],
   cfg: DeckNexusConfig = loadConfig(),
   hsClient?: HeadscaleClient,
+  opts: { excludeMembers?: ReadonlySet<string> } = {},
 ): Promise<{ compiled: CompiledHeadscalePolicy; hash: string; warnings: string[]; diff: PolicyDiff; dirty: unknown }> {
   const quarantineMap = await loadQuarantineMap(cfg);
   const { policy: compiled, warnings } = compileHeadscaleAclPolicyWithWarnings(
@@ -470,6 +526,7 @@ export async function policyDiffForCurrentState(
     rules,
     cfg.adminGroups,
     Object.values(quarantineMap),
+    { excludeMembers: opts.excludeMembers },
   );
   let currentRaw = '';
   if (cfg.headscaleApiKey) {
@@ -492,15 +549,18 @@ export function startPolicyReconciler(cfg: DeckNexusConfig = loadConfig()): void
   if (reconcilerTimer) return;
   const tick = async () => {
     try {
+      // Standalone mode has no directory to compile groups from; pushing
+      // an empty-group policy would wipe live access. Refuse outright —
+      // standalone rule updates surface policySync:'disabled' instead.
+      if (cfg.authMode === 'standalone') return;
       const dirty = await readPolicyDirty(cfg);
       if (!dirty || !cfg.headscaleApiKey) return;
       const rules = await loadGroupAccessRules(cfg);
-      let groups: LdapGroupRecord[] = [];
-      if (cfg.authMode === 'ldap') {
-        const { LdapDirectoryClient } = await import('./ldap');
-        groups = await new LdapDirectoryClient(cfg).listGroups();
-      }
-      await syncPolicyToHeadscale(groups, rules, cfg, { actor: 'reconciler' });
+      const { LdapDirectoryClient } = await import('./ldap');
+      const { listLdapUsers } = await import('./users-admin');
+      const [groups, users] = await Promise.all([new LdapDirectoryClient(cfg).listGroups(), listLdapUsers(cfg)]);
+      const excludeMembers = new Set(users.filter((u) => u.disabled).map((u) => u.username.toLowerCase()));
+      await syncPolicyToHeadscale(groups, rules, cfg, { actor: 'reconciler', excludeMembers });
       logger.info('policy reconciler cleared dirty flag', {});
     } catch (err) {
       logger.warn('policy reconciler tick failed; will retry', { error: err });

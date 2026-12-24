@@ -1,5 +1,5 @@
 import { logger } from './logger';
-import { incCounter, observeLatency } from './metrics';
+import { recordUpstreamAttempt } from './metrics';
 
 /**
  * Shared upstream HTTP helper (WS2 §5.2): timeouts, response-size caps,
@@ -102,6 +102,16 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const started = Date.now();
+    // Every attempt (incl. timeout/network, which previously recorded
+    // no latency) lands in the upstream counters/summary exactly once;
+    // service labels are lowercased in recordUpstreamAttempt so alerts
+    // match service="headscale"|"ldap"|"watchtalk"|"eluvix".
+    let recorded = false;
+    const record = (errorStatus?: string) => {
+      if (recorded) return;
+      recorded = true;
+      recordUpstreamAttempt({ service: opts.service, method, latencyMs: Date.now() - started, errorStatus });
+    };
     try {
       const res = await fetchImpl(url, {
         ...opts.init,
@@ -115,8 +125,10 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
         signal: AbortSignal.timeout(timeoutMs),
         cache: 'no-store',
       } as RequestInit);
-      observeLatency('decknexus_upstream_request_seconds', { service: opts.service, method }, Date.now() - started);
-      if (res.status === 204) return undefined as T;
+      if (res.status === 204) {
+        record();
+        return undefined as T;
+      }
       const text = await readBodyCapped(res, maxBytes, opts.service);
       let parsed: unknown = {};
       if (text) {
@@ -128,12 +140,10 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
       }
       if (!res.ok) {
         const retryable = res.status === 429 || res.status >= 500;
-        incCounter('decknexus_upstream_errors_total', {
-          service: opts.service,
-          status: String(res.status),
-        });
+        record(String(res.status));
         throw new UpstreamError(opts.service, res.status, extractErrorMessage(parsed, text, res.status), retryable);
       }
+      record();
       return parsed as T;
     } catch (err) {
       lastError = err;
@@ -141,18 +151,25 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
       const retryable =
         isTimeout || (err instanceof UpstreamError && err.retryable) || (err instanceof TypeError && method === 'GET');
       if (isTimeout) {
-        incCounter('decknexus_upstream_errors_total', { service: opts.service, status: 'timeout' });
+        record('timeout');
         lastError = new UpstreamError(opts.service, 504, `request timed out after ${timeoutMs}ms`, true);
       } else if (err instanceof TypeError) {
-        incCounter('decknexus_upstream_errors_total', { service: opts.service, status: 'network' });
+        record('network');
         lastError = new UpstreamError(opts.service, 502, 'network error reaching upstream', method === 'GET');
+      } else if (err instanceof UpstreamError) {
+        // e.g. oversized response body from readBodyCapped.
+        record(String(err.status));
+      } else {
+        record('error');
       }
       if (!retryable || attempt >= maxAttempts) throw lastError;
       const backoff = Math.min(1000, 100 * 2 ** (attempt - 1)) + Math.random() * 100;
       logger.warn('upstream retry', {
         service: opts.service,
         method,
-        path: opts.path,
+        // Query strings can carry secrets (node registration key); log
+        // the path component only.
+        path: opts.path.split('?')[0],
         attempt,
         error: lastError,
       });

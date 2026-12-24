@@ -1,6 +1,6 @@
 {
   "name": "@decknexus/web",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3100",
@@ -8,13 +8,14 @@
     "start": "next start -p 3100",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "clean": "rm -rf .next out dist *.tsbuildinfo"
+    "clean": "rm -rf .next out dist *.tsbuildinfo",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "jose": "^6.0.10",
+    "jose": "^6.3.1",
     "ldapts": "^9.3.6",
-    "lucide-react": "^1.90.0",
-    "next": "^16.5.1",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -24,10 +25,11 @@
     "@tailwindcss/postcss": "^4.0.9",
     "@types/node": "^22.13.5",
     "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.0.10",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.4",
+    "@vitest/coverage-v8": "^5.1.2",
     "tailwindcss": "^4.0.9",
-    "typescript": "^7.0.2",
+    "typescript": "7.1.2",
     "vitest": "^5.1.2"
   }
 }

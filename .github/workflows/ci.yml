@@ -60,10 +60,10 @@ jobs:
 
       - name: Verify decknexus.service
         run: |
-          # The unit references /opt/decknexus/server.js, /usr/bin/node and an
+          # The unit references /opt/decknexus/apps/web/server.js, /usr/bin/node and an
           # EnvironmentFile that only exist on the appliance; create stubs so
           # systemd-analyze can check the unit structure itself.
-          sudo mkdir -p /opt/decknexus /etc/axonwall/decknexus
-          sudo touch /opt/decknexus/server.js /etc/axonwall/decknexus/decknexus.env
+          sudo mkdir -p /opt/decknexus/apps/web /etc/axonwall/decknexus
+          sudo touch /opt/decknexus/apps/web/server.js /etc/axonwall/decknexus/decknexus.env
           sudo ln -sf "$(command -v node)" /usr/bin/node || true
           systemd-analyze verify deploy/systemd/decknexus.service

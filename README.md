@@ -56,8 +56,8 @@ Requires Node.js 22 and pnpm 10 (`corepack enable`).
 
 ```bash
 pnpm install --frozen-lockfile
-cp .env.example .env.local   # edit: auth mode, secrets, Headscale URL/key
-pnpm dev                     # http://localhost:3100
+cp .env.example apps/web/.env.local  # edit: auth mode, secrets, Headscale URL/key
+pnpm dev                     # http://localhost:3100 (apps/web)
 ```
 
 ### Docker / Compose
@@ -109,12 +109,19 @@ install contract, including the secret files the appliance must provide.
 
 ## Development
 
+This is a pnpm monorepo: the portal is `apps/web`, the Axonwall plugin
+is `plugins/decknexus`, and the root package holds tooling only.
+
 ```bash
-pnpm check        # lint + typecheck + tests + plugin catalog + build + smoke
-pnpm test         # vitest unit tests
+pnpm check        # version + lint + typecheck + tests + catalog + build + smoke
+pnpm test         # vitest unit tests (web + plugin)
 pnpm test:plugin  # catalog validator tests + catalog.json freshness
 pnpm smoke        # boot the standalone bundle and exercise auth (after build)
+scripts/integration/run.sh  # real Headscale + OpenLDAP harness (Docker)
 ```
+
+Operations (metrics, alert thresholds, branch protection) live in
+[`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for conventions and
 [`SECURITY.md`](SECURITY.md) for vulnerability reporting.
