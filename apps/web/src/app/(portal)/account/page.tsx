@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff, KeyRound, Lock, Plus, Shield, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AccountExtras } from '@/components/AccountExtras';
 import {
   ApiError,
   apiFetch,
@@ -99,22 +100,22 @@ function SshKeyRow({
   }, [sshKey]);
 
   return (
-    <li className="flex items-start justify-between gap-3 rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2.5 text-xs font-mono">
+    <li className="flex items-start justify-between gap-3 rounded-lg bg-obsidian/80 border border-border px-3 py-2.5 text-xs font-mono">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-2 flex-wrap">
           <Badge tone="info">{parsed.keyType}</Badge>
-          {parsed.comment && <span className="text-slate-200 truncate">{parsed.comment}</span>}
+          {parsed.comment && <span className="text-ink truncate">{parsed.comment}</span>}
         </div>
-        <div className="text-slate-300 truncate">{parsed.preview}</div>
+        <div className="text-muted truncate">{parsed.preview}</div>
         {fingerprint ? (
-          <div className="flex items-center gap-1 text-slate-300">
+          <div className="flex items-center gap-1 text-muted">
             <span className="break-all">{fingerprint}</span>
             <CopyButton text={fingerprint} label={`Copy fingerprint for ${parsed.comment || parsed.keyType} key`} />
           </div>
         ) : fingerprintFailed ? (
-          <div className="text-slate-300">Fingerprint unavailable — couldn&apos;t parse this key.</div>
+          <div className="text-muted">Fingerprint unavailable — couldn&apos;t parse this key.</div>
         ) : (
-          <div className="text-slate-300">Computing fingerprint…</div>
+          <div className="text-muted">Computing fingerprint…</div>
         )}
       </div>
       {canRemove && (
@@ -123,7 +124,7 @@ function SshKeyRow({
           disabled={removing}
           onClick={onRemove}
           aria-label={`Remove SSH key ${parsed.comment || parsed.keyType}`}
-          className="shrink-0 inline-flex items-center justify-center min-h-11 min-w-11 p-1.5 rounded-md text-slate-300 hover:text-rose-300 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-rose-300"
+          className="shrink-0 inline-flex items-center justify-center min-h-11 min-w-11 p-1.5 rounded-md text-muted hover:text-bad hover:bg-bad/10 border border-transparent hover:border-bad/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-bad"
         >
           <Trash2 className="h-4 w-4" aria-hidden />
         </button>
@@ -181,7 +182,7 @@ function PasswordField({
           aria-label={show ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
           aria-pressed={show}
           onClick={() => setShow((s) => !s)}
-          className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-9 min-w-9 p-1.5 rounded text-slate-300 hover:text-slate-100 cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-300"
+          className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-11 min-w-11 p-1.5 rounded text-muted hover:text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
         >
           {show ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
         </button>
@@ -365,30 +366,30 @@ export default function AccountPage() {
       ) : (
         <>
           <section className={panelCls + ' space-y-3 text-sm font-mono'} aria-label="Directory identity">
-            <div className="flex items-center gap-2 text-sm text-cyan-200 font-semibold">
-              <Shield className="h-4 w-4 text-cyan-400" aria-hidden />
+            <div className="flex items-center gap-2 text-sm text-accent-ink font-semibold">
+              <Shield className="h-4 w-4 text-accent" aria-hidden />
               Directory Identity
               {data.user.isAdmin && <Badge tone="warn">Admin</Badge>}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <div className="text-xs text-slate-300">Username</div>
-                <div className="text-slate-100">{data.user.username}</div>
+                <div className="text-xs text-muted">Username</div>
+                <div className="text-ink">{data.user.username}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-300">Display name</div>
-                <div className="text-slate-100">{data.user.displayName || '—'}</div>
+                <div className="text-xs text-muted">Display name</div>
+                <div className="text-ink">{data.user.displayName || '—'}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-300">Email</div>
-                <div className="text-slate-100 break-all">{data.user.email || 'Not provided'}</div>
+                <div className="text-xs text-muted">Email</div>
+                <div className="text-ink break-all">{data.user.email || 'Not provided'}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-300">Auth backend</div>
-                <div className="text-slate-100 uppercase">{data.user.authMode}</div>
+                <div className="text-xs text-muted">Auth backend</div>
+                <div className="text-ink uppercase">{data.user.authMode}</div>
               </div>
               <div className="sm:col-span-2">
-                <div className="text-xs text-slate-300 mb-1">Groups</div>
+                <div className="text-xs text-muted mb-1">Groups</div>
                 {data.user.groups.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {data.user.groups.map((g) => (
@@ -398,14 +399,14 @@ export default function AccountPage() {
                     ))}
                   </div>
                 ) : (
-                  <div className="text-slate-300">No groups</div>
+                  <div className="text-muted">No groups</div>
                 )}
               </div>
               {data.user.dn && (
                 <div className="sm:col-span-2">
-                  <div className="text-xs text-slate-300">LDAP DN</div>
+                  <div className="text-xs text-muted">LDAP DN</div>
                   <div className="flex items-center gap-1">
-                    <span className="text-violet-300 break-all flex-1">{data.user.dn}</span>
+                    <span className="text-info break-all flex-1">{data.user.dn}</span>
                     <CopyButton text={data.user.dn} label="Copy LDAP DN" />
                   </div>
                 </div>
@@ -413,14 +414,16 @@ export default function AccountPage() {
             </div>
           </section>
 
+          <AccountExtras />
+
           <section className={panelCls + ' space-y-4'} aria-label="Password management">
-            <div className="flex items-center gap-2 font-mono text-sm font-semibold text-slate-200">
-              <Lock className="h-4 w-4 text-violet-400" aria-hidden />
+            <div className="flex items-center gap-2 font-mono text-sm font-semibold text-ink">
+              <Lock className="h-4 w-4 text-info" aria-hidden />
               Password Management
             </div>
 
             {!data.config.features.allowPasswordChange ? (
-              <p className="text-sm font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
+              <p className="text-sm text-muted bg-obsidian/80 border border-border rounded-lg p-3.5">
                 Self-service password changes and resets are disabled by administrator policy. Contact your Axonwall
                 administrator to rotate credentials.
               </p>
@@ -446,7 +449,7 @@ export default function AccountPage() {
                   {newPassword && (
                     <div className="mt-2" aria-live="polite">
                       <meter
-                        className="block h-1.5 w-full overflow-hidden rounded bg-slate-800"
+                        className="block h-1.5 w-full overflow-hidden rounded bg-raised"
                         aria-label="Password strength"
                         min={0}
                         max={4}
@@ -454,16 +457,12 @@ export default function AccountPage() {
                       >
                         <div
                           className={`h-full transition-all ${
-                            strength.score <= 1
-                              ? 'bg-rose-500'
-                              : strength.score === 2
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400'
+                            strength.score <= 1 ? 'bg-bad' : strength.score === 2 ? 'bg-warn' : 'bg-ok'
                           }`}
                           style={{ width: `${(strength.score / 4) * 100}%` }}
                         />
                       </meter>
-                      <p className="text-xs font-mono text-slate-300 mt-1">Strength: {strength.label}</p>
+                      <p className="text-xs font-mono text-muted mt-1">Strength: {strength.label}</p>
                     </div>
                   )}
                 </div>
@@ -488,23 +487,23 @@ export default function AccountPage() {
 
           <section className={panelCls + ' space-y-4'} aria-label="SSH public keys">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-sm font-semibold text-slate-200">
-                <KeyRound className="h-4 w-4 text-cyan-400" aria-hidden />
+              <div className="flex items-center gap-2 font-mono text-sm font-semibold text-ink">
+                <KeyRound className="h-4 w-4 text-accent" aria-hidden />
                 SSH Public Keys (OpenLDAP)
               </div>
               {isLdap && sshApi.data && (
-                <span className="text-[11px] font-mono text-slate-300">{sshKeys.length} / 20 keys</span>
+                <span className="text-[11px] font-mono text-muted">{sshKeys.length} / 20 keys</span>
               )}
             </div>
 
             {!isLdap ? (
-              <p className="text-sm font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
+              <p className="text-sm text-muted bg-obsidian/80 border border-border rounded-lg p-3.5">
                 LDAP SSH key management requires LDAP authentication mode.
               </p>
             ) : (
               <div className="space-y-4">
                 {!data.config.features.allowSshKeyManagement && (
-                  <p className="text-sm font-mono text-slate-300 bg-slate-950/80 border border-slate-800 rounded-lg p-3.5">
+                  <p className="text-sm text-muted bg-obsidian/80 border border-border rounded-lg p-3.5">
                     Self-service SSH key updates are disabled by administrator policy. Existing directory keys are shown
                     read-only below.
                   </p>
@@ -514,11 +513,9 @@ export default function AccountPage() {
                 {sshApi.loading && !sshApi.data ? (
                   <SkeletonRows rows={2} label="Loading SSH public keys" />
                 ) : !sshApi.data ? (
-                  <p className="text-sm font-mono text-slate-300">
-                    Couldn&apos;t load your SSH keys — use Retry above.
-                  </p>
+                  <p className="text-sm text-muted">Couldn&apos;t load your SSH keys — use Retry above.</p>
                 ) : sshKeys.length === 0 ? (
-                  <p className="text-sm font-mono text-slate-300 bg-slate-950/60 border border-slate-800/80 rounded-lg p-3.5">
+                  <p className="text-sm text-muted bg-obsidian/60 border border-border/80 rounded-lg p-3.5">
                     No SSH public keys stored in OpenLDAP yet.
                   </p>
                 ) : (
@@ -579,8 +576,8 @@ export default function AccountPage() {
 
           <section className={panelCls + ' space-y-4'} aria-label="Active sessions">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-sm font-semibold text-slate-200">
-                <Shield className="h-4 w-4 text-cyan-400" aria-hidden />
+              <div className="flex items-center gap-2 font-mono text-sm font-semibold text-ink">
+                <Shield className="h-4 w-4 text-accent" aria-hidden />
                 Active Sessions
               </div>
               {sessionsState === 'ok' && sessions !== null && sessions.length > 0 && (
@@ -588,7 +585,7 @@ export default function AccountPage() {
                   type="button"
                   disabled={revokeAllBusy}
                   onClick={() => void revokeAllSessions()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg text-xs font-mono text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-rose-300"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg text-xs font-mono text-bad bg-bad/10 hover:bg-bad/20 border border-bad/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-bad"
                 >
                   {revokeAllBusy ? 'Revoking…' : 'Revoke all sessions'}
                 </button>
@@ -598,30 +595,30 @@ export default function AccountPage() {
             {sessionsState === 'loading' ? (
               <SkeletonRows rows={2} label="Loading sessions" />
             ) : sessionsState === 'unavailable' ? (
-              <p className="text-sm font-mono text-slate-300">
+              <p className="text-sm text-muted">
                 Session list unavailable — this server doesn&apos;t expose active sessions yet.
               </p>
             ) : sessionsState === 'error' ? (
               <ErrorBanner message={sessionsError} onRetry={() => void loadSessions()} />
             ) : !sessions || sessions.length === 0 ? (
-              <p className="text-sm font-mono text-slate-300">No active sessions reported.</p>
+              <p className="text-sm text-muted">No active sessions reported.</p>
             ) : (
               <ul className="space-y-2">
                 {sessions.map((s) => (
                   <li
                     key={s.id}
-                    className="rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2.5 text-xs font-mono space-y-1"
+                    className="rounded-lg bg-obsidian/80 border border-border px-3 py-2.5 text-xs font-mono space-y-1"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-slate-200 break-all">{s.id}</span>
+                      <span className="text-ink break-all">{s.id}</span>
                       {s.current && <Badge tone="ok">This session</Badge>}
-                      {s.ip && <span className="text-slate-300">{s.ip}</span>}
+                      {s.ip && <span className="text-muted">{s.ip}</span>}
                     </div>
-                    <div className="text-slate-300">
+                    <div className="text-muted">
                       {s.createdAt && (
                         <>
                           Started{' '}
-                          <span className="text-slate-300" title={formatDate(s.createdAt)}>
+                          <span className="text-muted" title={formatDate(s.createdAt)}>
                             {relativeTime(s.createdAt)}
                           </span>
                         </>
@@ -630,14 +627,14 @@ export default function AccountPage() {
                       {s.lastSeenAt && (
                         <>
                           Last seen{' '}
-                          <span className="text-slate-300" title={formatDate(s.lastSeenAt)}>
+                          <span className="text-muted" title={formatDate(s.lastSeenAt)}>
                             {relativeTime(s.lastSeenAt)}
                           </span>
                         </>
                       )}
                     </div>
                     {s.userAgent && (
-                      <div className="text-slate-300 truncate" title={s.userAgent}>
+                      <div className="text-muted truncate" title={s.userAgent}>
                         {s.userAgent}
                       </div>
                     )}

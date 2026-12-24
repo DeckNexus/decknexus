@@ -50,7 +50,7 @@ export async function GET() {
       keys = rawKeys.map((k) => ({
         id: k.id,
         label: k.label,
-        keyPrefix: k.key ? `${k.key.slice(0, 10)}...` : '',
+        keyPrefix: k.key ? k.key.slice(0, 10) : '',
         userId: k.userId,
         role: k.role,
         scopes: k.scopes,

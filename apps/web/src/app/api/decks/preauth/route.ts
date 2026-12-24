@@ -102,9 +102,9 @@ export async function POST(req: Request) {
     const key = result.key!;
     const command = `tailscale up --login-server=${cfg.headscalePublicUrl} --authkey=${key.key}`;
     const qrDataUrl = await QRCode.toDataURL(command, {
-      margin: 1,
+      margin: 2,
       width: 220,
-      color: { dark: '#22d3ee', light: '#07090f' },
+      color: { dark: '#000000', light: '#ffffff' },
     });
     auditFromRequest(
       req,

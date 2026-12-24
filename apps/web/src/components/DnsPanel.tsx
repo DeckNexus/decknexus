@@ -63,8 +63,8 @@ function toSplitDns(value: unknown): SplitDnsEntry[] {
 
 function CopyRow({ value, label }: { value: string; label: string }) {
   return (
-    <li className="flex items-center justify-between gap-2 rounded-lg bg-slate-950 border border-slate-800 px-3 py-1.5">
-      <code className="text-sm font-mono text-slate-100 break-all">{value}</code>
+    <li className="flex items-center justify-between gap-2 rounded-lg bg-obsidian border border-border px-3 py-1.5">
+      <code className="text-sm font-mono text-ink break-all">{value}</code>
       <CopyButton text={value} label={label} />
     </li>
   );
@@ -73,11 +73,11 @@ function CopyRow({ value, label }: { value: string; label: string }) {
 function Snippet({ command, description }: { command: string; description: string }) {
   return (
     <li className="space-y-1">
-      <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-950 border border-slate-800 px-3 py-1.5">
-        <code className="text-sm font-mono text-emerald-200 break-all">{command}</code>
+      <div className="flex items-center justify-between gap-2 rounded-lg bg-obsidian border border-border px-3 py-1.5">
+        <code className="text-sm font-mono text-ok break-all">{command}</code>
         <CopyButton text={command} label={`Copy command: ${command}`} />
       </div>
-      <p className="text-xs text-slate-300">{description}</p>
+      <p className="text-xs text-muted">{description}</p>
     </li>
   );
 }
@@ -88,8 +88,8 @@ export function DnsPanel() {
   if (loading && !data) {
     return (
       <section aria-label="DNS and MagicDNS" className={panelCls}>
-        <h2 className="font-mono text-base font-bold text-cyan-200 flex items-center gap-2">
-          <Globe className="h-4 w-4 text-cyan-400" aria-hidden /> DNS &amp; MagicDNS
+        <h2 className="font-mono text-base font-bold text-accent-ink flex items-center gap-2">
+          <Globe className="h-4 w-4 text-accent" aria-hidden /> DNS &amp; MagicDNS
         </h2>
         <SkeletonRows rows={3} label="Loading DNS details" />
       </section>
@@ -99,10 +99,10 @@ export function DnsPanel() {
   if (error || !data) {
     return (
       <section aria-label="DNS and MagicDNS" className={panelCls}>
-        <h2 className="font-mono text-base font-bold text-slate-200 flex items-center gap-2">
-          <Globe className="h-4 w-4 text-slate-400" aria-hidden /> DNS &amp; MagicDNS
+        <h2 className="font-mono text-base font-bold text-ink flex items-center gap-2">
+          <Globe className="h-4 w-4 text-faint" aria-hidden /> DNS &amp; MagicDNS
         </h2>
-        <p className="text-sm text-slate-300 mt-2">
+        <p className="text-sm text-muted mt-2">
           DNS details unavailable right now. Your devices still resolve names using the DNS configuration pushed by
           Headscale — this panel is informational only.
         </p>
@@ -118,10 +118,10 @@ export function DnsPanel() {
   return (
     <section aria-label="DNS and MagicDNS" className={`${panelCls} space-y-5`}>
       <div>
-        <h2 className="font-mono text-base font-bold text-cyan-200 flex items-center gap-2">
-          <Globe className="h-4 w-4 text-cyan-400" aria-hidden /> DNS &amp; MagicDNS
+        <h2 className="font-mono text-base font-bold text-accent-ink flex items-center gap-2">
+          <Globe className="h-4 w-4 text-accent" aria-hidden /> DNS &amp; MagicDNS
         </h2>
-        <p className="text-sm text-slate-300 mt-1">
+        <p className="text-sm text-muted mt-1">
           Name resolution pushed to your devices by Headscale. Accept it on each client so MagicDNS names and split-DNS
           domains resolve.
         </p>
@@ -130,26 +130,26 @@ export function DnsPanel() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="space-y-4">
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Network className="h-3.5 w-3.5 text-cyan-400" aria-hidden /> MagicDNS suffix
+            <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5 flex items-center gap-1.5">
+              <Network className="h-3.5 w-3.5 text-accent" aria-hidden /> MagicDNS suffix
             </h3>
             {suffix ? (
               <>
                 <ul>
                   <CopyRow value={suffix} label={`Copy MagicDNS suffix ${suffix}`} />
                 </ul>
-                <p className="text-xs text-slate-300 mt-1.5">
-                  Devices are reachable as <code className="font-mono text-slate-100">&lt;device&gt;.{suffix}</code>.
+                <p className="text-xs text-muted mt-1.5">
+                  Devices are reachable as <code className="font-mono text-ink">&lt;device&gt;.{suffix}</code>.
                 </p>
               </>
             ) : (
-              <p className="text-sm text-slate-300">No MagicDNS suffix configured.</p>
+              <p className="text-sm text-muted">No MagicDNS suffix configured.</p>
             )}
           </div>
 
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Search className="h-3.5 w-3.5 text-cyan-400" aria-hidden /> Search domains
+            <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5 flex items-center gap-1.5">
+              <Search className="h-3.5 w-3.5 text-accent" aria-hidden /> Search domains
             </h3>
             {searchDomains.length > 0 ? (
               <ul className="flex flex-wrap gap-1.5">
@@ -161,12 +161,12 @@ export function DnsPanel() {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-slate-300">No search domains configured.</p>
+              <p className="text-sm text-muted">No search domains configured.</p>
             )}
           </div>
 
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">Client setup</h3>
+            <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5">Client setup</h3>
             <ul className="space-y-3">
               <Snippet
                 command="tailscale set --accept-dns=true"
@@ -182,8 +182,8 @@ export function DnsPanel() {
 
         <div className="space-y-4">
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5 flex items-center gap-1.5">
-              <Server className="h-3.5 w-3.5 text-cyan-400" aria-hidden /> Global nameservers
+            <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5 flex items-center gap-1.5">
+              <Server className="h-3.5 w-3.5 text-accent" aria-hidden /> Global nameservers
             </h3>
             {nameservers.length > 0 ? (
               <ul className="space-y-1.5">
@@ -192,20 +192,20 @@ export function DnsPanel() {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-slate-300">
+              <p className="text-sm text-muted">
                 No global nameservers pushed — clients keep their local DNS for public names.
               </p>
             )}
           </div>
 
           <div>
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-300 mb-1.5">Split DNS</h3>
+            <h3 className="text-xs font-mono uppercase tracking-wider text-muted mb-1.5">Split DNS</h3>
             {splitDns.length > 0 ? (
-              <div className="overflow-x-auto rounded-lg border border-slate-800">
+              <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-left text-sm">
                   <caption className="sr-only">Split DNS: domains resolved by dedicated nameservers</caption>
                   <thead>
-                    <tr className="bg-slate-900 text-xs font-mono uppercase tracking-wider text-slate-300">
+                    <tr className="bg-panel-2 text-xs font-mono uppercase tracking-wider text-muted">
                       <th scope="col" className="px-3 py-2 font-medium">
                         Domain
                       </th>
@@ -216,8 +216,8 @@ export function DnsPanel() {
                   </thead>
                   <tbody>
                     {splitDns.map((entry) => (
-                      <tr key={entry.domain} className="border-t border-slate-800 align-top">
-                        <th scope="row" className="px-3 py-2 font-mono font-normal text-slate-100 break-all">
+                      <tr key={entry.domain} className="border-t border-border align-top">
+                        <th scope="row" className="px-3 py-2 font-mono font-normal text-ink break-all">
                           {entry.domain}
                         </th>
                         <td className="px-3 py-2">
@@ -225,13 +225,13 @@ export function DnsPanel() {
                             <ul className="space-y-1">
                               {entry.nameservers.map((ns) => (
                                 <li key={ns} className="flex items-center justify-between gap-2">
-                                  <code className="font-mono text-slate-100 break-all">{ns}</code>
+                                  <code className="font-mono text-ink break-all">{ns}</code>
                                   <CopyButton text={ns} label={`Copy nameserver ${ns} for ${entry.domain}`} />
                                 </li>
                               ))}
                             </ul>
                           ) : (
-                            <span className="text-slate-300">—</span>
+                            <span className="text-muted">—</span>
                           )}
                         </td>
                       </tr>
@@ -240,7 +240,7 @@ export function DnsPanel() {
                 </table>
               </div>
             ) : (
-              <p className="text-sm text-slate-300">No split-DNS domains configured.</p>
+              <p className="text-sm text-muted">No split-DNS domains configured.</p>
             )}
           </div>
         </div>
