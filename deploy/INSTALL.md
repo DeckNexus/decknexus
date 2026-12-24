@@ -20,7 +20,20 @@ Build provenance is also attested on GitHub
 (`gh attestation verify decknexus-vX.Y.Z-linux-amd64.tar.gz --repo DeckNexus/decknexus`),
 and an SPDX SBOM (`sbom-linux-<arch>.spdx.json`) ships with each release.
 
-## 2. Unpack and create the service account
+## 2. Install (hook or manual)
+
+Preferred: the install hook fetches/verifies/unpacks the tarball,
+creates the service user, and enables the unit:
+
+```bash
+sudo ./deploy/install-decknexus.sh --version vX.Y.Z   # from a checkout
+# or, from an already-downloaded tarball:
+sudo ./deploy/install-decknexus.sh --tarball decknexus-vX.Y.Z-linux-amd64.tar.gz
+```
+
+It refuses to install on Node < 22, on checksum/signature mismatch, or
+if the tarball shape is wrong, and keeps the previous tree at
+`/opt/decknexus.old.<timestamp>` for rollback. The manual equivalent:
 
 ```bash
 sudo useradd --system --home /var/lib/decknexus --shell /usr/sbin/nologin decknexus

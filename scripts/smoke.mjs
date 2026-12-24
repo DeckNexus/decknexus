@@ -18,18 +18,26 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const STANDALONE_DIR = path.join(REPO_ROOT, '.next', 'standalone');
-const SERVER_JS = path.join(STANDALONE_DIR, 'server.js');
+// Monorepo layout: `pnpm build` (apps/web) emits the standalone bundle at
+// apps/web/.next/standalone with the server nested at apps/web/server.js
+// (outputFileTracingRoot is the repo root). The release tarball and
+// Docker image keep that nested layout (pnpm symlinks in the bundle are
+// depth-relative, so flattening breaks module resolution); point
+// DECKNEXUS_SMOKE_DIR at an unpacked tarball root to smoke-test it.
+const SMOKE_DIR = process.env.DECKNEXUS_SMOKE_DIR;
+const STANDALONE_DIR = SMOKE_DIR ? path.resolve(SMOKE_DIR) : path.join(REPO_ROOT, 'apps', 'web', '.next', 'standalone');
+const SERVER_DIR = path.join(STANDALONE_DIR, 'apps', 'web');
+const SERVER_JS = path.join(SERVER_DIR, 'server.js');
 
 if (!existsSync(SERVER_JS)) {
-  console.error('smoke: .next/standalone/server.js not found — run `pnpm build` first');
+  console.error(`smoke: ${SERVER_JS} not found — run \`pnpm build\` first`);
   process.exit(1);
 }
 
-// The standalone bundle expects static assets beside it (the release
-// tarball and Dockerfile arrange this; a bare `pnpm build` does not).
-const staticSrc = path.join(REPO_ROOT, '.next', 'static');
-const staticDst = path.join(STANDALONE_DIR, '.next', 'static');
+// The standalone bundle expects static assets beside the server (the
+// release tarball and Dockerfile arrange this; a bare `pnpm build` does not).
+const staticSrc = path.join(REPO_ROOT, 'apps', 'web', '.next', 'static');
+const staticDst = path.join(SERVER_DIR, '.next', 'static');
 if (existsSync(staticSrc) && !existsSync(staticDst)) {
   cpSync(staticSrc, staticDst, { recursive: true });
 }
@@ -54,7 +62,7 @@ const adminPassword = randomBytes(18).toString('hex');
 const stateDir = mkdtempSync(path.join(tmpdir(), 'decknexus-smoke-'));
 
 const child = spawn(process.execPath, [SERVER_JS], {
-  cwd: STANDALONE_DIR,
+  cwd: SERVER_DIR,
   env: {
     ...process.env,
     NODE_ENV: 'production',

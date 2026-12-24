@@ -1,0 +1,58 @@
+# DeckNexus integration seed (throwaway passwords, harness only).
+# Portal defaults: users ou=users, groups ou=groups, service bind
+# cn=decknexus,ou=services — all under dc=axonwall,dc=local.
+dn: ou=users,dc=axonwall,dc=local
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,dc=axonwall,dc=local
+objectClass: organizationalUnit
+ou: groups
+
+dn: ou=services,dc=axonwall,dc=local
+objectClass: organizationalUnit
+ou: services
+
+dn: cn=decknexus,ou=services,dc=axonwall,dc=local
+objectClass: inetOrgPerson
+cn: decknexus
+sn: decknexus
+uid: decknexus
+userPassword: integration-bind-password
+
+dn: uid=alice,ou=users,dc=axonwall,dc=local
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Alice Admin
+sn: Admin
+uid: alice
+uidNumber: 10001
+gidNumber: 12102
+homeDirectory: /home/alice
+mail: alice@integration.local
+userPassword: alice-integration-password
+
+dn: uid=bob,ou=users,dc=axonwall,dc=local
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Bob User
+sn: User
+uid: bob
+uidNumber: 10002
+gidNumber: 12102
+homeDirectory: /home/bob
+mail: bob@integration.local
+userPassword: bob-integration-password
+
+dn: cn=decknexus-admins,ou=groups,dc=axonwall,dc=local
+objectClass: posixGroup
+cn: decknexus-admins
+gidNumber: 12100
+memberUid: alice
+
+dn: cn=decknexus-users,ou=groups,dc=axonwall,dc=local
+objectClass: posixGroup
+cn: decknexus-users
+gidNumber: 12102
+memberUid: alice
+memberUid: bob

@@ -16,7 +16,7 @@ Type=simple
 User=decknexus
 Group=decknexus
 UMask=0077
-WorkingDirectory=/opt/decknexus
+WorkingDirectory=/opt/decknexus/apps/web
 EnvironmentFile=/etc/axonwall/decknexus/decknexus.env
 SyslogIdentifier=decknexus
 # Creates /var/lib/decknexus owned by decknexus:decknexus if missing.
@@ -24,9 +24,10 @@ StateDirectory=decknexus
 StateDirectoryMode=0700
 # Fail fast with a clear journal message if the bundle or the required
 # session secret is missing, instead of crash-looping inside Next.js.
-ExecStartPre=/usr/bin/node --check /opt/decknexus/server.js
+ExecStartPre=/bin/sh -c "test -f /opt/decknexus/apps/web/server.js || { echo 'decknexus: /opt/decknexus/apps/web/server.js missing — run deploy/install-decknexus.sh (see deploy/INSTALL.md)' >&2; exit 1; }"
+ExecStartPre=/usr/bin/node --check /opt/decknexus/apps/web/server.js
 ExecStartPre=/usr/bin/node -e "if(!process.env.DECKNEXUS_SESSION_SECRET&&!process.env.DECKNEXUS_SESSION_SECRET_FILE){console.error('decknexus: DECKNEXUS_SESSION_SECRET or DECKNEXUS_SESSION_SECRET_FILE must be set');process.exit(1)}"
-ExecStart=/usr/bin/node /opt/decknexus/server.js
+ExecStart=/usr/bin/node /opt/decknexus/apps/web/server.js
 Restart=always
 RestartSec=3
 MemoryMax=1G

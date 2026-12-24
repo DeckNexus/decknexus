@@ -5,9 +5,7 @@
   "category": "extension",
   "cliBinaries": [],
   "defaultEnabled": false,
-  "dependencies": [
-    "headscale"
-  ],
+  "dependencies": ["headscale"],
   "description": "DeckNexus — Standalone Next.js self-service portal for Headscale (dependent on Headscale) with deep Axonwall OpenLDAP user/group integration, custom domain routing, and group-based firewall ACL sync.",
   "env": {
     "DECKNEXUS_ENV_FILE": "/etc/axonwall/decknexus/decknexus.env"
@@ -48,30 +46,17 @@
     }
   ],
   "packages": {
-    "alpine": [
-      "nodejs"
-    ],
-    "arch": [
-      "nodejs"
-    ],
-    "debian": [
-      "nodejs"
-    ]
+    "alpine": ["nodejs"],
+    "arch": ["nodejs"],
+    "debian": ["nodejs"]
   },
-  "privileges": [
-    "vpn.admin",
-    "directory.read",
-    "directory.write",
-    "network.proxy"
-  ],
+  "privileges": ["vpn.admin", "directory.read", "directory.write", "network.proxy"],
   "source": {
     "official": false,
     "repo": "DeckNexus/decknexus",
     "url": "https://github.com/DeckNexus/decknexus",
     "verification": {}
   },
-  "systemdUnits": [
-    "decknexus.service"
-  ],
-  "version": "0.3.0"
+  "systemdUnits": ["decknexus.service"],
+  "version": "0.3.1"
 }

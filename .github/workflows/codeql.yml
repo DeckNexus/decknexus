@@ -29,12 +29,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: javascript-typescript
           queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        id: analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:javascript-typescript
+          output: sarif-results
+          upload: always
+
+      # In-code `// codeql[<query-id>]` suppression comments (each with a
+      # written justification at the exact sink) populate SARIF
+      # suppressions, but GitHub does not auto-dismiss from them. This
+      # step dismisses exactly those suppressed results — the queries
+      # themselves stay enabled repo-wide (see codeql-config.yml).
+      # Push/schedule only: PR analyses must not mutate alert state.
+      - name: Dismiss alerts suppressed in code
+        if: github.event_name != 'pull_request'
+        uses: advanced-security/dismiss-alerts@5ea2da83cbdd2dd7039f08f14781bae016688028 # main
+        with:
+          sarif-id: ${{ steps.analyze.outputs.sarif-id }}
+          sarif-file: sarif-results

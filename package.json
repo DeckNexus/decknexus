@@ -1,44 +1,29 @@
 {
   "name": "decknexus",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "DeckNexus — Cyberpunk self-service portal for Headscale with deep Axonwall OpenLDAP & group-based firewall access integration.",
   "scripts": {
     "dev": "pnpm --filter @decknexus/web dev",
     "build": "pnpm --filter @decknexus/web build",
     "start": "pnpm --filter @decknexus/web start",
-    "lint": "biome check apps/web/src scripts plugins site apps/web/next.config.ts apps/web/vitest.config.ts apps/web/postcss.config.mjs",
-    "format": "biome format --write apps/web/src scripts plugins site apps/web/next.config.ts apps/web/vitest.config.ts apps/web/postcss.config.mjs",
-    "format:check": "biome format apps/web/src scripts plugins site apps/web/next.config.ts apps/web/vitest.config.ts apps/web/postcss.config.mjs",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
     "typecheck": "pnpm -r typecheck",
     "typecheck:tools": "tsc -p tsconfig.tools.json",
     "test": "pnpm -r test",
     "test:plugin": "node --test scripts/validate-catalog.test.mjs && node scripts/validate-catalog.mjs --check",
     "validate:catalog": "node scripts/validate-catalog.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "clean": "pnpm -r clean && rm -rf node_modules apps/*/node_modules packages/*/node_modules",
-    "check": "pnpm lint && pnpm typecheck && pnpm typecheck:tools && pnpm test && pnpm test:plugin && pnpm build && pnpm smoke"
-  },
-  "dependencies": {
-    "jose": "^6.0.10",
-    "ldapts": "^9.3.6",
-    "lucide-react": "^1.90.0",
-    "next": "^16.5.1",
-    "qrcode": "^1.5.4",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "zod": "^4.6.7"
+    "clean": "pnpm -r clean && rm -rf node_modules apps/*/node_modules plugins/*/node_modules",
+    "check": "pnpm check:version && pnpm lint && pnpm typecheck && pnpm typecheck:tools && pnpm test && pnpm test:plugin && pnpm build && pnpm smoke",
+    "check:version": "node scripts/check-version.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@tailwindcss/postcss": "^4.0.9",
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^22.13.5",
-    "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.0.10",
-    "@types/react-dom": "^19.0.4",
-    "tailwindcss": "^4.0.9",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "typescript": "7.1.2"
   },
   "packageManager": "pnpm@10.34.10",
   "engines": {

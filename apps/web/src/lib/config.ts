@@ -8,8 +8,6 @@ import { logger } from './logger';
  * Configuration (WS2 §5.4): strict validation, fail-fast on invalid explicit
  * values, unknown-key typo warnings, VOXNEXUS_* legacy-alias warnings,
  * memoized process config with secret-file mtime checks.
- * Plan II: VOXNEXUS_* aliases removed (warned + ignored); webhook secret
- * required with a webhook URL; proxy shared-secret for peer-IP trust.
  */
 
 export class ConfigError extends Error {
@@ -64,12 +62,6 @@ export interface DeckNexusConfig {
   sessionIdleSeconds: number;
   stepUpMaxAgeSeconds: number;
   trustedProxies: string[];
-  /** Shared secret the reverse proxy presents (x-decknexus-proxy-secret)
-   * to authenticate its x-decknexus-peer-ip assertion. Empty = peer header
-   * honored only via the explicit `header` trusted-proxies opt-in. */
-  proxySharedSecret: string;
-  /** Optional bearer token for GET /api/metrics (scraper auth). */
-  metricsToken: string;
   allowSignup: boolean;
   allowPasswordReset: boolean;
   allowPasswordChange: boolean;
@@ -100,8 +92,6 @@ export interface DeckNexusConfig {
   webhookUrl: string;
   webhookSecret: string;
   tokenStatePath: string;
-  mfaStatePath: string;
-  auditMaxBytes: number;
   inviteTtlHours: number;
   passwordResetTtlMinutes: number;
 }
@@ -146,12 +136,6 @@ export const KNOWN_ENV_KEYS = new Set([
   'DECKNEXUS_SESSION_IDLE_SECONDS',
   'DECKNEXUS_STEP_UP_MAX_AGE_SECONDS',
   'DECKNEXUS_TRUSTED_PROXIES',
-  'DECKNEXUS_PROXY_SHARED_SECRET',
-  'DECKNEXUS_PROXY_SHARED_SECRET_FILE',
-  'DECKNEXUS_METRICS_TOKEN',
-  'DECKNEXUS_METRICS_TOKEN_FILE',
-  'DECKNEXUS_MFA_STATE_PATH',
-  'DECKNEXUS_AUDIT_MAX_BYTES',
   'DECKNEXUS_ALLOW_SIGNUP',
   'DECKNEXUS_ALLOW_PASSWORD_RESET',
   'DECKNEXUS_ALLOW_PASSWORD_CHANGE',
@@ -198,10 +182,17 @@ function warnOnce(key: string, msg: string, fields: Record<string, unknown>): vo
 type Env = Record<string, string | undefined>;
 
 function pick(env: Env, deckKey: string): string | undefined {
-  // VOXNEXUS_* aliases were removed in Plan II (the old warning promised
-  // removal in v0.3.0); parseConfig warns once per VOXNEXUS_* key present
-  // so a stale deployment notices instead of silently losing config.
-  return env[deckKey];
+  const direct = env[deckKey];
+  if (direct !== undefined && direct.trim() !== '') return direct;
+  const legacyKey = deckKey.replace(/^DECKNEXUS_/, 'VOXNEXUS_');
+  const legacy = env[legacyKey];
+  if (legacy !== undefined && legacy.trim() !== '') {
+    warnOnce(legacyKey, 'VOXNEXUS_* env alias is deprecated and will be removed in v0.3.0; rename to DECKNEXUS_*', {
+      key: legacyKey,
+    });
+    return legacy;
+  }
+  return direct;
 }
 
 function parseBool(env: Env, key: string, defaultVal: boolean): boolean {
@@ -269,7 +260,7 @@ export function normalizeEluvixUrl(raw: string): string {
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
-export function assertSecureLdapUrl(ldapUrl: string, allowInsecureLdap = false, startTls = false): void {
+export function assertSecureLdapUrl(ldapUrl: string, allowInsecureLdap = false): void {
   let parsed: URL;
   try {
     parsed = new URL(ldapUrl);
@@ -279,13 +270,7 @@ export function assertSecureLdapUrl(ldapUrl: string, allowInsecureLdap = false, 
   if (parsed.protocol === 'ldaps:') return;
   if (parsed.protocol === 'ldap:') {
     if (LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase()) || allowInsecureLdap) return;
-    // StartTLS upgrades ldap:// before any credential is sent, so it is a
-    // secure transport — but only when actually configured (Plan II P3:
-    // the flag used to be ignored here, forcing allowInsecureLdap).
-    if (startTls) return;
-    throw new Error(
-      'Refusing cleartext ldap:// connection to non-loopback host; use ldaps:// or DECKNEXUS_LDAP_START_TLS=true',
-    );
+    throw new Error('Refusing cleartext ldap:// connection to non-loopback host; use ldaps://');
   }
   throw new Error(`Unsupported LDAP protocol: ${parsed.protocol}`);
 }
@@ -336,9 +321,6 @@ function parseConfig(env: Env): DeckNexusConfig {
   for (const key of Object.keys(env)) {
     if (key.startsWith('DECKNEXUS_') && !KNOWN_ENV_KEYS.has(key)) {
       warnOnce(key, 'Unknown DECKNEXUS_* env key (possible typo); it has no effect', { key });
-    }
-    if (key.startsWith('VOXNEXUS_')) {
-      warnOnce(key, 'VOXNEXUS_* env aliases were removed; this key is IGNORED — rename to DECKNEXUS_*', { key });
     }
   }
 
@@ -397,17 +379,9 @@ function parseConfig(env: Env): DeckNexusConfig {
   const ldapBaseDn = (pick(env, 'DECKNEXUS_LDAP_BASE_DN') || 'dc=axonwall,dc=local').trim();
   const allowInsecureLdap = parseBool(env, 'DECKNEXUS_ALLOW_INSECURE_LDAP', false);
   const ldapUrl = (pick(env, 'DECKNEXUS_LDAP_URL') || 'ldap://127.0.0.1:389').trim();
-  const ldapStartTls = parseBool(env, 'DECKNEXUS_LDAP_START_TLS', false);
-  assertSecureLdapUrl(ldapUrl, allowInsecureLdap, ldapStartTls);
-  if (ldapStartTls && ldapUrl.startsWith('ldaps://')) {
-    warnOnce(
-      'ldap-starttls-ldaps',
-      'DECKNEXUS_LDAP_START_TLS is set with ldaps://; StartTLS is redundant and skipped',
-      {},
-    );
-  }
+  assertSecureLdapUrl(ldapUrl, allowInsecureLdap);
 
-  const adminGroups = (pick(env, 'DECKNEXUS_ADMIN_GROUPS') || 'decknexus-admins,axonwall-admin,axonwall-admins')
+  const adminGroups = (pick(env, 'DECKNEXUS_ADMIN_GROUPS') || 'decknexus-admins,axonwall-admin,axonwall-admins,admins')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
@@ -477,11 +451,6 @@ function parseConfig(env: Env): DeckNexusConfig {
     if (parsedWebhook.protocol !== 'https:' && !(parsedWebhook.protocol === 'http:' && loopback)) {
       throw new ConfigError('DECKNEXUS_WEBHOOK_URL must be https:// (http allowed only for loopback)');
     }
-    // Webhook payloads can carry invite/reset tokens: an unsigned endpoint
-    // cannot authenticate DeckNexus, so the HMAC secret is mandatory.
-    if (!readSecret(env, 'DECKNEXUS_WEBHOOK_SECRET')) {
-      throw new ConfigError('DECKNEXUS_WEBHOOK_SECRET is required when DECKNEXUS_WEBHOOK_URL is set');
-    }
   }
 
   return {
@@ -508,7 +477,7 @@ function parseConfig(env: Env): DeckNexusConfig {
     ldapBindDn: (pick(env, 'DECKNEXUS_LDAP_BIND_DN') || `cn=decknexus,ou=services,${ldapBaseDn}`).trim(),
     ldapBindPassword: readSecret(env, 'DECKNEXUS_LDAP_BIND_PASSWORD'),
     ldapCaFile: (pick(env, 'DECKNEXUS_LDAP_CA_FILE') || '').trim(),
-    ldapStartTls,
+    ldapStartTls: parseBool(env, 'DECKNEXUS_LDAP_START_TLS', false),
     adminGroups,
     sessionSecret: readSecret(env, 'DECKNEXUS_SESSION_SECRET'),
     sessionSecretPrevious: readSecret(env, 'DECKNEXUS_SESSION_SECRET_PREVIOUS'),
@@ -516,8 +485,6 @@ function parseConfig(env: Env): DeckNexusConfig {
     sessionIdleSeconds,
     stepUpMaxAgeSeconds: parseIntStrict(env, 'DECKNEXUS_STEP_UP_MAX_AGE_SECONDS', 900, 60, 86_400),
     trustedProxies,
-    proxySharedSecret: readSecret(env, 'DECKNEXUS_PROXY_SHARED_SECRET'),
-    metricsToken: readSecret(env, 'DECKNEXUS_METRICS_TOKEN'),
     allowSignup: parseBool(env, 'DECKNEXUS_ALLOW_SIGNUP', false),
     allowPasswordReset: parseBool(env, 'DECKNEXUS_ALLOW_PASSWORD_RESET', false),
     allowPasswordChange: parseBool(env, 'DECKNEXUS_ALLOW_PASSWORD_CHANGE', false),
@@ -539,7 +506,7 @@ function parseConfig(env: Env): DeckNexusConfig {
     policySnapshotDir: path.join(stateDir, 'policy-snapshots'),
     policyShrinkThreshold: parseFloatStrict(env, 'DECKNEXUS_POLICY_SHRINK_THRESHOLD', 0.5, 0, 1),
     upstreamTimeoutMs: parseIntStrict(env, 'DECKNEXUS_UPSTREAM_TIMEOUT_MS', 8000, 500, 60_000),
-    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.3.0').trim(),
+    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.3.1').trim(),
     buildCommit: (pick(env, 'DECKNEXUS_BUILD_COMMIT') || '').trim(),
     standaloneAdminUser: (pick(env, 'DECKNEXUS_STANDALONE_ADMIN_USER') || 'admin').trim(),
     standaloneAdminPassword: readSecret(env, 'DECKNEXUS_STANDALONE_ADMIN_PASSWORD'),
@@ -552,8 +519,6 @@ function parseConfig(env: Env): DeckNexusConfig {
     tokenStatePath: path.resolve(
       (pick(env, 'DECKNEXUS_TOKEN_STATE_PATH') || path.join(stateDir, 'auth-tokens.json')).trim(),
     ),
-    mfaStatePath: path.resolve((pick(env, 'DECKNEXUS_MFA_STATE_PATH') || path.join(stateDir, 'mfa.json')).trim()),
-    auditMaxBytes: parseIntStrict(env, 'DECKNEXUS_AUDIT_MAX_BYTES', 10 * 1024 * 1024, 1024, 1024 * 1024 * 1024),
     inviteTtlHours: parseIntStrict(env, 'DECKNEXUS_INVITE_TTL_HOURS', 72, 1, 24 * 30),
     passwordResetTtlMinutes: parseIntStrict(env, 'DECKNEXUS_PASSWORD_RESET_TTL_MINUTES', 60, 5, 24 * 60),
   };
