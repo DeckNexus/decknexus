@@ -20,6 +20,18 @@ with credit unless you prefer otherwise.
 Only the latest release is supported. DeckNexus is pre-1.0: upgrade
 before reporting issues against older versions.
 
+## Code scanning posture
+
+CodeQL runs the `security-extended` suite repo-wide. Six known false
+positives are suppressed at the exact sink with in-code
+`// codeql[<query-id>]` comments carrying the justification
+(step-up password presence, operator-configured state-file paths,
+HMAC/kid hashing — see `.github/codeql/codeql-config.yml` for the
+inventory). There are deliberately no query-filter exclusions: CodeQL
+filters cannot scope to a path, so excluding a query would blind the
+whole repo. The workflow dismisses exactly the SARIF-suppressed
+results; a new alert at an un-annotated site is treated as real.
+
 ## Operator hardening reminders
 
 - Keep the fail-closed defaults (`DECKNEXUS_ALLOW_SIGNUP`,
