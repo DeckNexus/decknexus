@@ -191,25 +191,19 @@ async function verifyWithKeys(token: string, cfg: DeckNexusConfig) {
   } catch {
     return null;
   }
-  const ordered = kid ? [...keys.filter((k) => k.kid === kid), ...keys.filter((k) => k.kid !== kid)] : keys;
-  for (const { key } of ordered) {
-    try {
-      return await jwtVerify(token, key, { algorithms: ['HS256'], issuer: ISSUER, audience: AUDIENCE });
-    } catch {
-      // try next key (rotation overlap); legacy tokens without iss/aud fail here
-    }
+  // Kid-aware, fail-closed (Plan II P2-10): tokens we issue always carry
+  // a kid; a missing or unknown kid is rejected outright instead of
+  // trying every key, and legacy pre-iss/aud tokens are no longer
+  // accepted (the upgrade window has long passed — accepting them meant
+  // any token signed with the secret for another purpose verified here).
+  if (!kid) return null;
+  const match = keys.find((k) => k.kid === kid);
+  if (!match) return null;
+  try {
+    return await jwtVerify(token, match.key, { algorithms: ['HS256'], issuer: ISSUER, audience: AUDIENCE });
+  } catch {
+    return null;
   }
-  // Legacy tokens (pre-iss/aud) signed with the current/previous secret:
-  // accept once during upgrade so deploys don't log everyone out.
-  for (const { key } of ordered) {
-    try {
-      const result = await jwtVerify(token, key, { algorithms: ['HS256'] });
-      if (!result.payload.iss && !result.payload.aud) return result;
-    } catch {
-      // continue
-    }
-  }
-  return null;
 }
 
 export async function verifySessionToken(

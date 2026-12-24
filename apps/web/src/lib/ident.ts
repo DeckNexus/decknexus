@@ -67,3 +67,30 @@ export function sanitizeWatchUserId(raw: string): string {
   }
   return norm;
 }
+
+/**
+ * Lossy identity key shared by Headscale usernames and WatchTalk tenant
+ * ids: `alice.smith`, `alice-smith` and `alice_smith` all map to the
+ * same downstream identity. Account creation/invite must reject a new
+ * username whose key collides with a *different* existing username
+ * (Plan II P1-4) instead of silently sharing devices/tenants.
+ */
+export function identityCollisionKey(raw: string): string {
+  return sanitizeHeadscaleUsername(raw);
+}
+
+/** Existing username (different from `candidate`) sharing its downstream
+ * identity key, or null. Unparseable existing names are ignored. */
+export function findIdentityCollision(candidate: string, existingUsernames: Iterable<string>): string | null {
+  const key = identityCollisionKey(candidate);
+  const self = candidate.trim().toLowerCase();
+  for (const existing of existingUsernames) {
+    if (existing.trim().toLowerCase() === self) continue;
+    try {
+      if (identityCollisionKey(existing) === key) return existing;
+    } catch {
+      // Existing name has no downstream identity; cannot collide.
+    }
+  }
+  return null;
+}

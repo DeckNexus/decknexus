@@ -152,7 +152,9 @@ export async function upstreamJson<T>(opts: UpstreamRequestOptions): Promise<T> 
       logger.warn('upstream retry', {
         service: opts.service,
         method,
-        path: opts.path,
+        // Query strings can carry secrets (node registration key); log
+        // the path component only.
+        path: opts.path.split('?')[0],
         attempt,
         error: lastError,
       });

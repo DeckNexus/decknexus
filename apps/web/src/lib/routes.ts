@@ -1,5 +1,7 @@
 import { type DeckNexusConfig, loadConfig } from './config';
+import { upstreamJson } from './http';
 import type { CompiledHeadscalePolicy } from './policy';
+import { withKeyedLock } from './state-file';
 
 /**
  * Subnet-route / exit-node surface (Plan I §7.1) + ACL simulator (§7.4).
@@ -146,46 +148,30 @@ export function computeApprovedRoutes(node: RawHeadscaleNode, prefix: string, ac
 export class HeadscaleRoutesClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
+  private readonly timeoutMs: number;
   private readonly fetchFn: typeof fetch;
 
   constructor(cfg: DeckNexusConfig = loadConfig(), fetchFn: typeof fetch = fetch) {
     this.baseUrl = cfg.headscaleApiUrl.replace(/\/+$/, '');
     this.apiKey = cfg.headscaleApiKey;
+    this.timeoutMs = cfg.upstreamTimeoutMs;
     this.fetchFn = fetchFn;
   }
 
+  /** Shared upstream helper: size cap, configured timeout, typed errors. */
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!this.apiKey) {
       throw new Error('Headscale API key is not configured (DECKNEXUS_HEADSCALE_API_KEY)');
     }
-    const res = await this.fetchFn(`${this.baseUrl}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-        ...(init.headers || {}),
-      },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
+    return upstreamJson<T>({
+      service: 'Headscale',
+      baseUrl: this.baseUrl,
+      path,
+      init,
+      authHeader: `Bearer ${this.apiKey}`,
+      timeoutMs: this.timeoutMs,
+      fetchImpl: this.fetchFn,
     });
-    const text = await res.text();
-    let parsed: unknown = {};
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = { raw: text };
-      }
-    }
-    if (!res.ok) {
-      const msg =
-        typeof parsed === 'object' && parsed && 'message' in parsed
-          ? String((parsed as { message: unknown }).message)
-          : text || `Headscale HTTP ${res.status}`;
-      throw new Error(`Headscale API error (${res.status}): ${msg}`);
-    }
-    return parsed as T;
   }
 
   async listRawNodes(): Promise<RawHeadscaleNode[]> {
@@ -217,6 +203,16 @@ export class HeadscaleRoutesClient {
     action: 'approve' | 'reject',
   ): Promise<{ nodeId: string; prefix: string; action: string; approvedRoutes: string[] }> {
     if (!/^\d+$/.test(nodeId)) throw new Error('Invalid node ID');
+    // Approval is read-modify-write over the full approvedRoutes set;
+    // serialize per node so concurrent approve/reject cannot clobber.
+    return withKeyedLock(`route-approval:${nodeId}`, () => this.approveOrRejectRouteLocked(nodeId, prefix, action));
+  }
+
+  private async approveOrRejectRouteLocked(
+    nodeId: string,
+    prefix: string,
+    action: 'approve' | 'reject',
+  ): Promise<{ nodeId: string; prefix: string; action: string; approvedRoutes: string[] }> {
     const nodes = await this.listRawNodes();
     const node = nodes.find((n) => String(n.id ?? '') === nodeId);
     if (!node) throw new Error(`Node ${nodeId} not found in Headscale`);
@@ -340,6 +336,16 @@ function dstMatches(dst: string, input: SimulateInput): boolean {
   // dst is "<target>:<portspec>"; target itself may contain colons
   // (IPv6 CIDR, tag:…, autogroup:…). Split off the last colon segment
   // only when it looks like a port spec.
+  // Bracketed IPv6 dst: [fd00::/8]:443 / [::1]:*
+  const bracketed = /^\[(.+)\]:([^:]+)$/.exec(dst);
+  if (bracketed) {
+    if (!portMatches(bracketed[2], input.port)) return false;
+    const destIp = input.destination.trim().includes('/')
+      ? input.destination.trim().split('/')[0]
+      : input.destination.trim();
+    if (parseIp(destIp) && ipInCidr(destIp, bracketed[1])) return true;
+    return (input.destinationIps || []).some((ip) => ipInCidr(ip, bracketed[1]));
+  }
   const lastColon = dst.lastIndexOf(':');
   let target = dst;
   let portSpec = '*';

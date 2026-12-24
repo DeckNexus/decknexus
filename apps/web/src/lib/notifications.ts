@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { type DeckNexusConfig, loadConfig } from './config';
 import { logger } from './logger';
+import { saveJsonState } from './state-file';
 
 /**
  * Webhook notifications (Plan I §7.4, §11 Q6: webhook transport).
@@ -14,9 +15,10 @@ import { logger } from './logger';
  *
  * Config (validated in src/lib/config.ts; opts.env overrides for tests):
  *   DECKNEXUS_WEBHOOK_URL     POST target; unset = notifications disabled
- *   DECKNEXUS_WEBHOOK_SECRET  optional HMAC-SHA256 signing secret; when set,
- *                             requests carry `x-decknexus-signature: sha256=<hex>`
- *                             over the exact JSON body bytes.
+ *   DECKNEXUS_WEBHOOK_SECRET  REQUIRED when a URL is set (payloads can
+ *                             carry invite/reset tokens); requests carry
+ *                             `x-decknexus-signature: sha256=<hex>` over
+ *                             the exact JSON body bytes.
  *
  * Payload: { type, ts, portal, ...eventFields }. Token-bearing events
  * (user.invited, auth.password_reset) include the single-use token + URL so
@@ -93,8 +95,14 @@ export async function notify(
     portal: (env?.DECKNEXUS_PORTAL_NAME || portalFromCfg || 'DeckNexus').trim(),
     ...fields,
   });
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const secret = (env?.DECKNEXUS_WEBHOOK_SECRET || secretFromCfg || '').trim();
+  if (!secret) {
+    return {
+      delivered: false,
+      error: 'DECKNEXUS_WEBHOOK_SECRET is required when DECKNEXUS_WEBHOOK_URL is set; refusing unsigned webhook',
+    };
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (secret) {
     // Webhook HMAC signature over the JSON body, not password storage.
     // codeql[js/insufficient-password-hash]
@@ -111,8 +119,21 @@ export async function notify(
       redirect: 'error',
       signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
     });
-    // Drain so the socket can be reused/closed cleanly.
-    await res.text().catch(() => undefined);
+    // Drain (capped) so the socket can be reused/closed cleanly without
+    // buffering an unbounded response body.
+    if (res.body) {
+      const reader = res.body.getReader();
+      let drained = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        drained += value?.byteLength ?? 0;
+        if (drained > 65_536) {
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+      }
+    }
     if (!res.ok) {
       return { delivered: false, status: res.status, error: `Webhook HTTP ${res.status}` };
     }
@@ -194,10 +215,7 @@ async function loadJsonFile<T>(file: string, fallback: T): Promise<T> {
   }
 }
 async function saveJsonFile(file: string, data: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o750 });
-  const tmp = `${file}.tmp.${process.pid}`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o640 });
-  await fs.rename(tmp, file);
+  await saveJsonState(file, data);
 }
 
 export function expiryNotifyStatePath(cfg: DeckNexusConfig): string {

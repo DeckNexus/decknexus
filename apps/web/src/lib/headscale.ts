@@ -164,6 +164,13 @@ export class HeadscaleClient {
   async registerNode(rawUser: string, rawKeyOrCommand: string): Promise<HeadscaleNode> {
     const user = await this.ensureUser(rawUser);
     const key = extractNodeRegistrationKey(rawKeyOrCommand);
+    // NOTE (Plan II P3, deferred): Headscale's register endpoint takes
+    // user+key as query parameters only (grpc-gateway binding; no JSON
+    // body variant in the v0.2x API surface this client targets), so the
+    // registration key necessarily transits the query string to the
+    // loopback/operator-configured Headscale API. It is never logged by
+    // DeckNexus (upstreamJson logs path only on retry — see http.ts
+    // redaction of query strings).
     const data = await this.request<{ node?: Record<string, unknown> }>(
       `/api/v1/node/register?user=${encodeURIComponent(user.name)}&key=${encodeURIComponent(key)}`,
       { method: 'POST' },
@@ -253,7 +260,12 @@ export class HeadscaleClient {
   }
 
   async listPreAuthKeys(rawUser: string): Promise<HeadscalePreAuthKey[]> {
-    const user = await this.ensureUser(rawUser);
+    // Read path must not mutate: previously this ensureUser()d, so a GET
+    // created Headscale users as a side effect (Plan II P3). Unknown
+    // user simply has no keys.
+    const name = sanitizeHeadscaleUsername(rawUser);
+    const user = (await this.listUsers()).find((u) => u.name.toLowerCase() === name);
+    if (!user) return [];
     const data = await this.request<{ preAuthKeys?: Array<Record<string, unknown>> }>(
       `/api/v1/preauthkey?user=${encodeURIComponent(user.id || user.name)}`,
     );
