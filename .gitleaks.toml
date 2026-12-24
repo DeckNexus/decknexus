@@ -1,20 +1,26 @@
 # Gitleaks configuration. Extends the default ruleset with narrow
 # allowlist entries only; each names the exact placeholder it covers.
+# NOTE: TOML literal strings (''') pass backslashes through verbatim,
+# so regex escapes are single backslashes here.
 title = "DeckNexus gitleaks config"
 
 [extend]
 useDefault = true
 
-# The literal placeholder "mkey:..." in UI copy
+# The literal placeholder "mkey:0123456789abcdef..." in UI copy
 # (apps/web/src/app/(portal)/decks/page.tsx) trips generic-api-key.
 # Real mkey registration tokens are longer and do not match this regex.
 [[rules]]
 id = "generic-api-key"
 [rules.allowlist]
-description = "mkey:... placeholder in UI copy, not a credential"
+description = "mkey placeholder in UI copy, not a credential"
 regexTarget = "match"
-regexes = ['''mkey:\\.\\.\\.''']
-paths = ['''apps/web/src/app/\\(portal\\)/decks/page\\.tsx''']
+regexes = ['''mkey:[0-9a-f]+\.\.\.''']
+# Both paths: CI scans full history, including pre-monorepo commits.
+paths = [
+  '''apps/web/src/app/\(portal\)/decks/page\.tsx''',
+  '''src/app/\(portal\)/decks/page\.tsx''',
+]
 
 # Integration harness seed credentials are throwaway values for a
 # disposable local slapd/Headscale (scripts/integration/), named
