@@ -32,6 +32,7 @@ import {
   useApi,
   useConfirm,
   useToast,
+  useUnsavedGuard,
 } from '@/components/ui';
 
 /* ---------------- Types (defensive, mirrors the API contract) ---------------- */
@@ -402,6 +403,7 @@ function GroupCard({
   const [preview, setPreview] = useState<PolicyDiffResponse | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  useUnsavedGuard(dirty);
 
   // Re-seed rows when the server rule changes underneath us (e.g. after
   // a sync or another admin's edit) — but never clobber unsaved edits.
@@ -591,6 +593,7 @@ function GroupCard({
             {group.cn}
           </h2>
           {group.description && <p className="text-sm text-muted mt-0.5">{group.description}</p>}
+          {dirty && <Badge tone="warn">UNSAVED CHANGES</Badge>}
         </div>
         <div className="flex items-center gap-2">
           {group.gidNumber !== undefined && group.gidNumber !== '' && <Badge tone="muted">GID {group.gidNumber}</Badge>}
@@ -901,6 +904,184 @@ function AclSimulator() {
   );
 }
 
+/* ---------------- Policy history / diff / rollback (§4.8) ---------------- */
+
+function PolicyHistory() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const { data, loading, error, reload } = useApi<{
+    snapshots: Array<{ name: string; createdAt: string; size: number }>;
+  }>('/api/groups/policy-history');
+  const [diff, setDiff] = useState<{ name: string; added: string[]; removed: string[] } | null>(null);
+  const [busy, setBusy] = useState('');
+
+  async function showDiff(name: string) {
+    setBusy(name);
+    try {
+      const d = await apiFetch<{ diff: { added: string[]; removed: string[] } | null; liveError?: string }>(
+        `/api/groups/policy-history?name=${encodeURIComponent(name)}`,
+      );
+      if (!d.diff) {
+        toast('error', d.liveError || 'Live policy unavailable for diff');
+        return;
+      }
+      setDiff({ name, ...d.diff });
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to load diff');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function rollback(name: string) {
+    const ok = await confirm({
+      title: `Roll back live policy to ${name}?`,
+      body: 'The snapshot is pushed to Headscale immediately. Saved group rules do not change, so the next sync/reconciler pass will overwrite the rollback unless you also adjust rules.',
+      confirmLabel: 'Roll back policy',
+      typeToConfirm: 'ROLLBACK',
+    });
+    if (!ok) return;
+    setBusy(name);
+    try {
+      const d = await apiFetch<{ warning?: string }>('/api/groups/policy-history', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      });
+      toast('success', d.warning || 'Policy rolled back');
+      await reload();
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Rollback failed');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  if (error) return null; // non-admins / endpoint absent: history is admin-only
+  return (
+    <section className={panelCls + ' space-y-3'} aria-labelledby="policy-history-h">
+      <h2 id="policy-history-h" className="font-mono text-base font-bold text-accent-ink">
+        Policy history
+      </h2>
+      <p className="text-sm text-muted">
+        A snapshot of the live Headscale policy is saved before every sync push. Diff a snapshot against the live
+        policy, or roll back to it.
+      </p>
+      {loading && !data ? (
+        <SkeletonRows rows={2} label="Loading policy history" />
+      ) : !data || data.snapshots.length === 0 ? (
+        <p className="text-sm text-muted">No snapshots yet — one is written before the next policy push.</p>
+      ) : (
+        <ul className="space-y-2">
+          {data.snapshots.map((snap) => (
+            <li key={snap.name} className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted">
+              <span className="text-ink">{snap.name}</span>
+              <span>{snap.createdAt ? new Date(snap.createdAt).toLocaleString() : ''}</span>
+              <span>{snap.size} bytes</span>
+              <span className="ml-auto flex gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => void showDiff(snap.name)}
+                  className={btnSmall + ' bg-panel-2 border-border-strong text-ink'}
+                >
+                  Diff vs live
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(busy)}
+                  onClick={() => void rollback(snap.name)}
+                  className={btnSmall + ' bg-warn/15 border-warn/35 text-warn'}
+                >
+                  Roll back
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {diff && (
+        <div className="rounded-lg bg-obsidian border border-border p-3 space-y-2">
+          <h3 className="text-xs font-mono uppercase tracking-wider text-muted">
+            {diff.name} → live policy (lines added/removed since snapshot)
+          </h3>
+          {diff.added.length === 0 && diff.removed.length === 0 ? (
+            <p className="text-sm text-ok">No differences.</p>
+          ) : (
+            <pre className="text-xs font-mono whitespace-pre-wrap break-all max-h-64 overflow-y-auto">
+              {diff.added.map((l) => `+ ${l}`).join('\n')}
+              {diff.added.length > 0 && diff.removed.length > 0 ? '\n' : ''}
+              {diff.removed.map((l) => `- ${l}`).join('\n')}
+            </pre>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Effective-access matrix (§4.8) ---------------- */
+
+function AccessMatrix({ groups, rules }: { groups: GroupRecord[]; rules: GroupRule[] }) {
+  const destinations = useMemo(() => Array.from(new Set(rules.flatMap((r) => r.destinations))).sort(), [rules]);
+  const users = useMemo(() => Array.from(new Set(groups.flatMap((g) => g.members))).sort(), [groups]);
+  if (destinations.length === 0 || users.length === 0) return null;
+  const grants = (user: string, dest: string) =>
+    rules.some(
+      (r) =>
+        (r.destinations.includes(dest) || r.destinations.includes('*')) &&
+        groups.some(
+          (g) =>
+            g.cn.toLowerCase() === r.groupCn.toLowerCase() &&
+            g.members.some((m) => m.toLowerCase() === user.toLowerCase()),
+        ),
+    );
+  return (
+    <section className={panelCls + ' space-y-3 overflow-x-auto'} aria-labelledby="access-matrix-h">
+      <h2 id="access-matrix-h" className="font-mono text-base font-bold text-accent-ink">
+        Effective-access matrix
+      </h2>
+      <p className="text-sm text-muted">Who can reach what, from group membership × group rules.</p>
+      <table className="text-left text-xs font-mono border-collapse">
+        <caption className="sr-only">User by network effective access</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="px-2 py-1.5 text-muted">
+              User
+            </th>
+            {destinations.map((d) => (
+              <th key={d} scope="col" className="px-2 py-1.5 text-muted">
+                {d}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((user) => (
+            <tr key={user} className="border-t border-border/60">
+              <th scope="row" className="px-2 py-1.5 text-ink font-medium">
+                {user}
+              </th>
+              {destinations.map((d) => (
+                <td key={d} className="px-2 py-1.5">
+                  {grants(user, d) ? (
+                    <span className="text-ok" aria-label={`granted ${d}`}>
+                      ✓
+                    </span>
+                  ) : (
+                    <span className="text-faint" aria-label={`no access ${d}`}>
+                      —
+                    </span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 export default function GroupsPage() {
   const { data, loading, error, reload } = useApi<GroupsResponse>('/api/groups');
   const toast = useToast();
@@ -971,6 +1152,10 @@ export default function GroupsPage() {
       <ErrorBanner message={error} onRetry={() => void reload()} />
 
       <AclSimulator />
+
+      <PolicyHistory />
+
+      <AccessMatrix groups={groups} rules={rules} />
 
       {canCreate && (
         <form onSubmit={(e) => void createGroup(e)} className={`${panelCls} border-accent/25`}>
