@@ -1,10 +1,16 @@
 # DeckNexus — Improvements Plan II: Finish the Seams, Ship 0.3.x
 
-**Status:** Implementing 2026-12-24 on `feat/improvements-plan-ii` at
-Josh's direction ("implement the full list and deploy at oltorf for
-testing"). Three parallel slices: A security/correctness backend,
-B product/UX, C ops/CI/release, plus an integration pass. Local only —
-push/PR/merge/deploy are separate taps.
+**Status:** Implemented 2026-12-24 on local branch
+`feat/improvements-plan-ii` at Josh's direction ("implement the full
+list and deploy at oltorf for testing"). Three parallel slices:
+A security/correctness backend, B product/UX, C ops/CI/release, plus
+an integration/seam pass (env reference, changelog, this status).
+**Local only — not pushed, not merged, not deployed, no release cut;**
+push/PR/merge/deploy and the oltorf test deploy are separate taps.
+Version single-sourced at 0.3.1; the failed `v0.3.0` tag is untouched
+and no v0.3.0 GitHub release exists. Outcome, breaking config
+changes, and the honest deferred list are in §7 below; the user-facing
+summary is the 0.3.1 entry in `CHANGELOG.md`.
 **Baseline:** `main` @ `ab5db21` (pnpm monorepo conversion; Plan I merged
 Dec 11–12 as PR #1 `f5a1c56` + CodeQL PR #3 `85d4be3`; OLED theme and
 0.3.0 bump since). Reviewed 2026-12-24: security, product, and ops
@@ -114,3 +120,66 @@ MFA contract, theme tokens vs new pages), then full gate set:
 curl. Update CHANGELOG and this plan's status with the honest
 deferred/unverified list. Deploy at oltorf is the parent's step after
 integration; push/PR/merge remain Josh's taps.
+
+## 7. Outcome (2026-12-24, local branch)
+
+Review-to-implementation mapping: Slice A (§3) landed the P1 items
+(authenticated peer-IP + metrics token, fail-closed policy sync,
+disabled-user revocation, identity-collision rejection, bulk step-up),
+the P2 items (force/admin-group step-up, password-screening choke
+point, capped body parsing, fragment invite/reset tokens, kid-strict
+sessions, policy-sync lock, audit rotation/hash chain), the P3 list,
+and TOTP MFA. Slice B (§4) landed the OLED `@theme` tokens and
+palette sweep, QR/onboarding v2, the unified Approvals/Inbox with
+in-portal notifications and per-user prefs, and the remaining
+product-depth items (device drawer, Eluvix agent keys, policy
+history/rollback, users/audit/status depth, PWA, search palette,
+dialog/toast a11y, enrollment presets, account/MFA UI). Slice C (§5)
+fixed the Biome error that had main CI, the v0.3.0 release, and
+Dependabot #4-#7 red; repaired monorepo fallout (Dockerfile, release
+packaging, smoke paths); single-sourced 0.3.1; added the plugin
+install hook, the nightly integration harness, CodeQL query filters
+with a dismiss-alerts step, and `docs/RUNBOOK.md`. Seam pass:
+`.env.example` documents every `KNOWN_ENV_KEYS` entry (79/79,
+script-verified), including the new proxy-secret, metrics-token,
+MFA-state, audit-cap, and webhook-secret-file vars.
+
+### Breaking configuration changes (0.3.1)
+
+- `VOXNEXUS_*` aliases removed: warned once and ignored; rename to
+  `DECKNEXUS_*`.
+- `DECKNEXUS_WEBHOOK_SECRET` (+`_FILE`) required whenever
+  `DECKNEXUS_WEBHOOK_URL` is set; startup fails without it.
+- `x-decknexus-peer-ip` honored only with the proxy shared secret
+  (`DECKNEXUS_PROXY_SHARED_SECRET`, presented as
+  `x-decknexus-proxy-secret`) or the literal `header` entry in
+  `DECKNEXUS_TRUSTED_PROXIES`; metrics loopback no longer trusts the
+  bare header (`DECKNEXUS_METRICS_TOKEN` bearer auth added).
+- Default `adminGroups` drops the generic `admins` group
+  (`decknexus-admins,axonwall-admin,axonwall-admins`); re-add
+  explicitly if needed.
+
+### Deferred / unverified (honest list)
+
+- Node registration key still in the query string: the upstream
+  Headscale API provides no header/body alternative, so this P3 item
+  is blocked upstream, not fixed.
+- No live LDAP or Headscale verification has been done against real
+  services; behavior is unit/integration-test proven only.
+- No admin MFA reset: losing TOTP plus recovery codes requires
+  editing `mfa.json` state by hand.
+- The integration harness (real Headscale + slapd, nightly) was
+  built but has never been run; its first CI run is still owed.
+- Docker image build is unproven in the sandbox (no Docker daemon);
+  the Dockerfile paths were fixed by inspection, not by a build.
+- The CodeQL dismiss-alerts workflow step is CI-unverified; whether
+  the six false-positive alerts stay dismissed is known only after
+  the next CodeQL run on GitHub.
+- Dependabot #7 was skipped (not rolled in) and `@types/*` packages
+  are capped on the Node 22 line (`@types/node` stays 22.x) rather
+  than taking the newest majors.
+- WebAuthn remains a non-goal/follow-on; TOTP shipped first, per §2.
+- Nothing here is pushed, merged, released, or deployed: CI on the
+  branch, the 0.3.1 release tag, and the oltorf test deploy all
+  remain Josh's taps, so "main green" and "release succeeds" are
+  goals verified locally at best, not yet facts.

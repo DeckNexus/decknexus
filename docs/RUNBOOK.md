@@ -3,8 +3,13 @@
 ## Metrics
 
 `GET /api/metrics` renders Prometheus text. It is not public: scrape
-it from the host itself (loopback) or with an admin session; never
-expose it through the public vhost. Single-instance by design —
+it with an admin session, with `Authorization: Bearer
+$DECKNEXUS_METRICS_TOKEN` (if set), or from an *authenticated*
+loopback peer — the bare `x-decknexus-peer-ip` header never grants
+access; loopback counts only when the proxy authenticates it via
+`DECKNEXUS_PROXY_SHARED_SECRET` or the explicit `header` entry in
+`DECKNEXUS_TRUSTED_PROXIES` (see `.env.example`). Never expose it
+through the public vhost. Single-instance by design —
 counters reset on restart, so alert on `rate()`/`increase()`, never
 on absolute values.
 

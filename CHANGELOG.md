@@ -8,8 +8,11 @@ catalog (enforced by `scripts/check-version.mjs` in the release workflow).
 
 ## [0.3.1] - Unreleased
 
-Improvements Plan II (`docs/IMPROVEMENTS_PLAN_II.md`), Slice C
-(ops/CI/release). Note: the `v0.3.0` tag was pushed but its release
+Improvements Plan II (`docs/IMPROVEMENTS_PLAN_II.md`) in full: Slice A
+(security/correctness backend), Slice B (product/UX), Slice C
+(ops/CI/release), plus the integration pass. Implemented locally on
+`feat/improvements-plan-ii`; not yet pushed, merged, or released.
+Note: the `v0.3.0` tag was pushed but its release
 workflow failed at the verify step (a Biome formatting error in
 `plugins/decknexus/plugin.json` introduced by the release tagger), so
 no v0.3.0 GitHub release exists; 0.3.1 supersedes it and the v0.3.0
@@ -38,6 +41,103 @@ tag is left untouched.
   systemd unit pointing at a missing bundle.
 - Operations runbook (`docs/RUNBOOK.md`): metrics, alert thresholds,
   branch-protection recommendation.
+
+### Security (Plan II Slice A, P1-P3)
+
+- P1: `x-decknexus-peer-ip` is honored only when authenticated — the
+  proxy presents `x-decknexus-proxy-secret` matching
+  `DECKNEXUS_PROXY_SHARED_SECRET`, or the operator explicitly opts in
+  with the literal `header` entry in `DECKNEXUS_TRUSTED_PROXIES`.
+  `/api/metrics` never grants loopback access on the unauthenticated
+  header; scrapers can instead use `DECKNEXUS_METRICS_TOKEN` bearer
+  auth. A failed live-policy fetch now fails the policy sync and marks
+  it dirty instead of pushing blind without snapshot/guardrails.
+  Disabled LDAP users are refused at auth/profile (fail-closed), and
+  disabling expires their nodes, revokes pre-auth keys, and syncs
+  policy. Identity collisions (e.g. `alice.smith` vs `alice-smith`
+  mapping to one Headscale user / WatchTalk tenant) are rejected.
+  Bulk device actions require step-up, verify after write, and sync
+  policy, matching single-device actions.
+- P2: `force:true` and admin-group adds require admin + step-up;
+  password screening enforced at the `createLdapUser` /
+  `adminSetUserPassword` choke point (signup/invite/reset); capped
+  JSON body parsing and trusted-proxy handling at the remaining
+  `req.json()` sites; invite/reset tokens travel in the URL fragment
+  with peek-then-consume (no username leak, no token burn on peek);
+  legacy pre-iss/aud session tokens removed, kid-aware verification;
+  policy-sync lock, reconciler refuses standalone mode (standalone
+  surfaces `policySync: 'disabled'`); audit log rotation/cap
+  (`DECKNEXUS_AUDIT_MAX_BYTES`), tail-read, and hash chain.
+- P3: webhook secret required with a webhook URL (see Breaking) and
+  capped webhook drain; no `ensureUser` side effect on GET; routes go
+  through the shared HTTP helper with an approval lock; StartTLS no
+  longer forces the insecure-LDAP escape hatch; login timing-oracle
+  and rate-limiter lockout-DoS fixes; state-file fsync and a bounded
+  lock map; `buildVersion` fallback corrected; `autogroup:admin`
+  destination requires hard confirmation; IPv6 destinations bracketed;
+  a uid containing `@` fails policy sync instead of corrupting it.
+
+### Added (Plan II Slice B + MFA)
+
+- TOTP MFA: enrollment/verify/disable, login second factor, step-up
+  accepts TOTP, hashed recovery codes; state in
+  `DECKNEXUS_MFA_STATE_PATH` (default `<stateDir>/mfa.json`), with the
+  account-page enrollment UI. (No admin MFA reset yet — see Deferred.)
+- OLED theme finished via Tailwind v4 `@theme` tokens with the
+  hardcoded palette swept; semantic colors distinct from primary
+  green; contrast and 44px touch targets; proportional prose font.
+- Unified Approvals/Inbox: stored access requests with reason
+  (approve = group-add), pending routes, expiring keys, quarantined
+  devices, degraded dependencies; nav badges; in-portal notifications
+  with per-user preferences; generic queue shape
+  (type/requester/evidence/approve/deny). State in
+  `<stateDir>/inbox.json`.
+- Onboarding v2: dark-on-light QR whose payload matches the displayed
+  command, copyable authkey + login-server for mobile, back/OS
+  detection, hostname/tag/exit-node choice, post-join verification.
+- Device drawer enrichment; pre-auth key labels and copy-key-only;
+  Eluvix degraded state, scopes/role/createdAt, spend vs cap, model
+  list, named scoped expiring agent keys; mobile nav (4+More) and
+  admin mobile cards; policy history/diff/rollback UI with
+  unsaved-changes guard and effective-access matrix; user group-edit,
+  per-user devices, invite pre-assignment and pending invites; audit
+  filters/export/pagination; status page webhook health, policy-dirty
+  and version; PWA manifest/icons/theme-color and per-page titles;
+  global search/command palette; dialog focus trap/restore/Escape and
+  persistent error toasts; enrollment profile presets and bulk
+  pre-auth mint/CSV; account display-name/email, login history, and
+  notification preferences. WatchTalk actions without an upstream API
+  say so honestly instead of offering dead controls.
+
+### Changed — breaking configuration
+
+- `VOXNEXUS_*` env aliases are removed: any such key is warned about
+  once and ignored. Rename to `DECKNEXUS_*` before upgrading.
+- `DECKNEXUS_WEBHOOK_SECRET` (or `_FILE`) is now required whenever
+  `DECKNEXUS_WEBHOOK_URL` is set; startup fails without it.
+- The peer-IP header needs the proxy shared secret or the explicit
+  `header` opt-in (above); deployments relying on the bare header for
+  rate limiting or metrics loopback must configure one of those.
+- Default `DECKNEXUS_ADMIN_GROUPS` drops the generic `admins` group
+  (now `decknexus-admins,axonwall-admin,axonwall-admins`); add
+  `admins` back explicitly if your admins match only via that group.
+- New optional vars: `DECKNEXUS_PROXY_SHARED_SECRET` (+`_FILE`),
+  `DECKNEXUS_METRICS_TOKEN` (+`_FILE`), `DECKNEXUS_MFA_STATE_PATH`,
+  `DECKNEXUS_AUDIT_MAX_BYTES`, `DECKNEXUS_WEBHOOK_SECRET_FILE`;
+  `.env.example` now documents every known key (79).
+
+### Deferred / unverified
+
+- Node registration key still travels in the query string — the
+  upstream Headscale API offers no alternative yet.
+- No live LDAP/Headscale verification; the nightly integration
+  harness (Headscale + slapd) exists but has never been run.
+- No admin MFA reset (a user who loses TOTP + recovery codes needs
+  state-file surgery).
+- Docker image build unproven in the sandbox; the CodeQL
+  dismiss-alerts workflow step is CI-unverified.
+- Dependabot #7 skipped and `@types/*` capped on the Node 22 line
+  (see Fixed); WebAuthn remains a follow-on after TOTP.
 
 ## [0.3.0] - 2026-12-16
 
