@@ -119,6 +119,24 @@ export default function WatchesPage() {
     }
   }
 
+  const [pingingId, setPingingId] = useState<string | null>(null);
+  async function testPing(dev: WatchDevice) {
+    // WatchTalk's admin API has no device ping endpoint; the honest
+    // check available is re-reading the tenant and reporting last-seen.
+    setPingingId(dev.device_id);
+    try {
+      await reload();
+      toast(
+        'info',
+        isOnline(dev)
+          ? `${dev.label || dev.device_id} was seen ${relativeTime(dev.last_seen_at)} — WatchTalk has no ping API, so this is last-seen, not a live probe.`
+          : `${dev.label || dev.device_id} last seen ${relativeTime(dev.last_seen_at)}. WatchTalk has no ping API to probe it live; wake the watch and retry.`,
+      );
+    } finally {
+      setPingingId(null);
+    }
+  }
+
   async function revokeDevice(dev: WatchDevice) {
     const ok = await confirm({
       title: `Revoke “${dev.label || dev.device_id}”?`,
@@ -166,6 +184,17 @@ export default function WatchesPage() {
         </fieldset>
       )}
 
+      {tenant?.suspended && (
+        <div role="alert" className="rounded-lg border border-bad/50 bg-bad/10 px-4 py-3 text-sm text-bad space-y-1">
+          <p className="font-semibold">Your WatchTalk tenant is suspended.</p>
+          <p>
+            Pairing and voice requests are paused. This is an admin action on the WatchTalk side — ask an administrator
+            to unsuspend tenant <span className="font-mono">{tenant.user_id}</span>, then reload this page. Your paired
+            devices and Eluvix key are preserved while suspended.
+          </p>
+        </div>
+      )}
+
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
 
       {phoneCmd && (
@@ -202,7 +231,12 @@ export default function WatchesPage() {
               />
             </Field>
           </div>
-          <button type="button" disabled={mintBusy || !tenant} onClick={mintPairing} className={btnPrimary}>
+          <button
+            type="button"
+            disabled={mintBusy || !tenant || tenant.suspended}
+            onClick={mintPairing}
+            className={btnPrimary}
+          >
             <Plus className="h-4 w-4" aria-hidden />
             {mintBusy ? 'Generating…' : 'Pair New Watch'}
           </button>
@@ -328,15 +362,25 @@ export default function WatchesPage() {
                       </span>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={revokingId === dev.device_id}
-                    onClick={() => void revokeDevice(dev)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg text-xs font-mono text-bad bg-bad/10 hover:bg-bad/20 border border-bad/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-bad"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                    {revokingId === dev.device_id ? 'Revoking…' : 'Revoke'}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={pingingId === dev.device_id}
+                      onClick={() => void testPing(dev)}
+                      className={btnSmall + ' bg-panel-2 border-border-strong text-ink'}
+                    >
+                      {pingingId === dev.device_id ? 'Checking…' : 'Test ping'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={revokingId === dev.device_id}
+                      onClick={() => void revokeDevice(dev)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-11 rounded-lg text-xs font-mono text-bad bg-bad/10 hover:bg-bad/20 border border-bad/30 disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-bad"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      {revokingId === dev.device_id ? 'Revoking…' : 'Revoke'}
+                    </button>
+                  </div>
                 </li>
               );
             })}
