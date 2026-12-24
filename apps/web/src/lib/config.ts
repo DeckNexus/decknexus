@@ -506,7 +506,7 @@ function parseConfig(env: Env): DeckNexusConfig {
     policySnapshotDir: path.join(stateDir, 'policy-snapshots'),
     policyShrinkThreshold: parseFloatStrict(env, 'DECKNEXUS_POLICY_SHRINK_THRESHOLD', 0.5, 0, 1),
     upstreamTimeoutMs: parseIntStrict(env, 'DECKNEXUS_UPSTREAM_TIMEOUT_MS', 8000, 500, 60_000),
-    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.2.0').trim(),
+    buildVersion: (pick(env, 'DECKNEXUS_BUILD_VERSION') || process.env.npm_package_version || '0.3.1').trim(),
     buildCommit: (pick(env, 'DECKNEXUS_BUILD_COMMIT') || '').trim(),
     standaloneAdminUser: (pick(env, 'DECKNEXUS_STANDALONE_ADMIN_USER') || 'admin').trim(),
     standaloneAdminPassword: readSecret(env, 'DECKNEXUS_STANDALONE_ADMIN_PASSWORD'),

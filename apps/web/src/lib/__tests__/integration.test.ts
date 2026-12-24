@@ -91,7 +91,7 @@ vi.mock('@/lib/invites', async (importOriginal) => {
 });
 
 describe('integration: config Slice C vars', () => {
-  it('parses DNS/webhook/token/TTL vars and defaults buildVersion 0.2.0', () => {
+  it('parses DNS/webhook/token/TTL vars and defaults buildVersion 0.3.1', () => {
     const cfg = loadConfig({
       DECKNEXUS_MAGICDNS_SUFFIX: '.Tailnet.Example.com.',
       DECKNEXUS_DNS_NAMESERVERS: '10.0.0.53, fd00::53',
@@ -106,7 +106,7 @@ describe('integration: config Slice C vars', () => {
     expect(cfg.inviteTtlHours).toBe(24);
     expect(cfg.passwordResetTtlMinutes).toBe(30);
     expect(cfg.tokenStatePath).toContain('auth-tokens.json');
-    expect(loadConfig({}).buildVersion).toBe('0.2.0');
+    expect(loadConfig({}).buildVersion).toBe('0.3.1');
   });
 
   it('rejects cleartext webhook, bad TTL, bad nameserver, bad suffix', () => {

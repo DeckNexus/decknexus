@@ -6,6 +6,39 @@ semver and must match `package.json`, the plugin manifest, and the
 catalog (enforced by `scripts/check-version.mjs` in the release workflow).
 
 
+## [0.3.1] - Unreleased
+
+Improvements Plan II (`docs/IMPROVEMENTS_PLAN_II.md`), Slice C
+(ops/CI/release). Note: the `v0.3.0` tag was pushed but its release
+workflow failed at the verify step (a Biome formatting error in
+`plugins/decknexus/plugin.json` introduced by the release tagger), so
+no v0.3.0 GitHub release exists; 0.3.1 supersedes it and the v0.3.0
+tag is left untouched.
+
+### Fixed
+
+- Biome formatting error that had main CI, the v0.3.0 release, and
+  Dependabot PRs #4-#7 red; release tagger now formats what it touches
+  and runs the full gate set before tagging.
+- Monorepo fallout: Dockerfile, release packaging, and smoke test use
+  the `apps/web` standalone paths; version single-sourced at 0.3.1
+  across root/workspace manifests, plugin manifest, catalog, and
+  build-version fallbacks (`scripts/check-version.mjs` enforces all).
+- Dependabot bumps rolled in (actions group, production/development
+  minor-patch); `@types/node` stays on the Node 22 line.
+
+### Added
+
+- CodeQL query filters for the six known false positives, scoped by
+  query + path with justifications (`.github/codeql/codeql-config.yml`).
+- Nightly integration harness (real Headscale + OpenLDAP) under
+  `scripts/integration/`.
+- Plugin install hook (`deploy/install-decknexus.sh`) that fetches,
+  verifies, and installs the release tarball instead of leaving a
+  systemd unit pointing at a missing bundle.
+- Operations runbook (`docs/RUNBOOK.md`): metrics, alert thresholds,
+  branch-protection recommendation.
+
 ## [0.3.0] - 2026-12-16
 
 - chore(release): add scripts/release-tagger.sh adapted for DeckNexus
