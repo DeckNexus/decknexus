@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff, KeyRound, Lock, Plus, Shield, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AccountExtras } from '@/components/AccountExtras';
 import {
   ApiError,
   apiFetch,
@@ -412,6 +413,8 @@ export default function AccountPage() {
               )}
             </div>
           </section>
+
+          <AccountExtras />
 
           <section className={panelCls + ' space-y-4'} aria-label="Password management">
             <div className="flex items-center gap-2 font-mono text-sm font-semibold text-ink">

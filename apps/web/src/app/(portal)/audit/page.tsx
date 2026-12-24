@@ -98,6 +98,7 @@ export default function AuditPage() {
     void load();
   }, [load]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filter changes are intentional page-reset triggers
   useEffect(() => setPage(0), [query, outcome, fromDate, toDate]);
 
   const filtered = useMemo(() => {

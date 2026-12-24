@@ -290,6 +290,47 @@ export class LdapDirectoryClient {
     });
   }
 
+  /** Slice B (account profile API): update display name / email. */
+  async updateUserProfile(
+    rawUsername: string,
+    profile: { displayName: string; email?: string },
+  ): Promise<LdapUserRecord> {
+    const username = assertValidLdapIdent(rawUsername, 'username');
+    const displayName = profile.displayName.trim().slice(0, 128);
+    if (!displayName) throw new Error('Display name is required');
+    return this.withServiceBind(async (client) => {
+      const entry = await this.findUserEntry(client, username);
+      if (!entry) throw new Error(`User "${username}" does not exist in the directory`);
+      const dn = String(entry.dn);
+      const changes = [
+        new Change({
+          operation: 'replace',
+          modification: new Attribute({ type: 'displayName', values: [displayName] }),
+        }),
+        new Change({ operation: 'replace', modification: new Attribute({ type: 'cn', values: [displayName] }) }),
+      ];
+      if (profile.email !== undefined) {
+        changes.push(
+          profile.email.trim()
+            ? new Change({
+                operation: 'replace',
+                modification: new Attribute({ type: 'mail', values: [profile.email.trim()] }),
+              })
+            : new Change({ operation: 'delete', modification: new Attribute({ type: 'mail', values: [] }) }),
+        );
+      }
+      await client.modify(dn, changes);
+      const groups = await this.getUserGroupsWithClient(client, username);
+      return {
+        username,
+        dn,
+        displayName,
+        email: profile.email?.trim() || undefined,
+        groups,
+      };
+    });
+  }
+
   async userExists(rawUsername: string): Promise<boolean> {
     const username = assertValidLdapIdent(rawUsername, 'username');
     return this.withServiceBind(async (client) => {

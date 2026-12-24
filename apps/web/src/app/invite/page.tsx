@@ -7,6 +7,18 @@ import { useEffect, useState } from 'react';
 import { btnPrimary, Field, inputCls } from '@/components/ui';
 
 /** Invite accept page: target of inviteUrl (/invite?token=…). */
+
+/** Token from URL fragment so it never hits server logs; query-string
+ *  fallback for links issued before Plan II. Scrubbed from address bar. */
+function tokenFromUrl(): { token: string; username: string } {
+  const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(window.location.search);
+  const token = fragment.get('token') || query.get('token') || '';
+  const username = fragment.get('username') || query.get('username') || '';
+  if (token) window.history.replaceState(null, '', window.location.pathname);
+  return { token, username };
+}
+
 export default function InvitePage() {
   const router = useRouter();
   const [token, setToken] = useState('');
@@ -18,9 +30,8 @@ export default function InvitePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setToken(params.get('token') || '');
-    const u = params.get('username');
+    const { token: t, username: u } = tokenFromUrl();
+    setToken(t);
     if (u) setUsername(u);
   }, []);
 
