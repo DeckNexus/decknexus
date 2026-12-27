@@ -44,6 +44,10 @@ export interface DeckNexusConfig {
   watchtalkWanWsUrl: string;
   eluvixApiUrl: string;
   eluvixAdminKey: string;
+  eluvixBrainUrl: string;
+  eluvixBrainPublicUrl: string;
+  eluvixBrainGatewaySecret: string;
+  eluvixBrainGroup: string;
   defaultTier: string;
   defaultDailySpendUsd: number;
   edgeAccessClientId: string;
@@ -121,6 +125,11 @@ export const KNOWN_ENV_KEYS = new Set([
   'DECKNEXUS_ELUVIX_API_URL',
   'DECKNEXUS_ELUVIX_ADMIN_KEY',
   'DECKNEXUS_ELUVIX_ADMIN_KEY_FILE',
+  'DECKNEXUS_ELUVIX_BRAIN_URL',
+  'DECKNEXUS_ELUVIX_BRAIN_PUBLIC_URL',
+  'DECKNEXUS_ELUVIX_BRAIN_GATEWAY_SECRET',
+  'DECKNEXUS_ELUVIX_BRAIN_GATEWAY_SECRET_FILE',
+  'DECKNEXUS_ELUVIX_BRAIN_GROUP',
   'DECKNEXUS_DEFAULT_TIER',
   'DECKNEXUS_DEFAULT_DAILY_SPEND_USD',
   'DECKNEXUS_EDGE_ACCESS_CLIENT_ID',
@@ -378,6 +387,13 @@ function parseConfig(env: Env): DeckNexusConfig {
   } catch {
     throw new ConfigError(`Invalid URL for DECKNEXUS_ELUVIX_API_URL: "${eluvixApiUrl}"`);
   }
+  const eluvixBrainUrl = (pick(env, 'DECKNEXUS_ELUVIX_BRAIN_URL') || '').trim().replace(/\/+$/, '');
+  const eluvixBrainPublicUrl = parseUrl(
+    env,
+    'DECKNEXUS_ELUVIX_BRAIN_PUBLIC_URL',
+    'https://brain.eluvix.com',
+  );
+  const eluvixBrainGroup = (pick(env, 'DECKNEXUS_ELUVIX_BRAIN_GROUP') ?? 'eluvix-brain').trim().toLowerCase();
   const watchtalkTailnetWsUrl = parseUrl(
     env,
     'DECKNEXUS_WATCHTALK_TAILNET_WS_URL',
@@ -496,6 +512,10 @@ function parseConfig(env: Env): DeckNexusConfig {
     watchtalkWanWsUrl,
     eluvixApiUrl,
     eluvixAdminKey: readSecret(env, 'DECKNEXUS_ELUVIX_ADMIN_KEY'),
+    eluvixBrainUrl,
+    eluvixBrainPublicUrl,
+    eluvixBrainGatewaySecret: readSecret(env, 'DECKNEXUS_ELUVIX_BRAIN_GATEWAY_SECRET'),
+    eluvixBrainGroup,
     defaultTier: enums.data.defaultTier,
     defaultDailySpendUsd: parseFloatStrict(env, 'DECKNEXUS_DEFAULT_DAILY_SPEND_USD', 5, 0, 100_000),
     edgeAccessClientId: readSecret(env, 'DECKNEXUS_EDGE_ACCESS_CLIENT_ID'),

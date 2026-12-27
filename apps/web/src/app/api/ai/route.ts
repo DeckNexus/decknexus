@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { ELUVIX_TIERS, loadConfig } from '@/lib/config';
-import { EluvixAdminClient, eluvixUserIdFor } from '@/lib/eluvix';
+import { EluvixAdminClient, eluvixUserIdFor, hasEluvixBrainAccess } from '@/lib/eluvix';
 import { extractClientIp, keyRotationLimiter, mutationLimiter } from '@/lib/security';
 import { getSessionUser } from '@/lib/session';
 import { requireStepUp } from '@/lib/step-up';
@@ -72,6 +72,10 @@ export async function GET() {
     keys,
     gateway,
     adminConfigured: Boolean(cfg.eluvixAdminKey),
+    brainAccess: hasEluvixBrainAccess(user, cfg),
+    brainGroup: cfg.eluvixBrainGroup,
+    brainConfigured: Boolean(cfg.eluvixBrainUrl && cfg.eluvixBrainGatewaySecret),
+    brainPublicUrl: cfg.eluvixBrainPublicUrl || 'https://brain.eluvix.com',
     ...(degraded.length ? { degraded } : {}),
   });
 }
@@ -80,6 +84,12 @@ export async function PUT(req: Request) {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
+  if (!hasEluvixBrainAccess(user, cfg)) {
+    return jsonError(
+      `Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`,
+      403,
+    );
+  }
   const parsed = await parseJsonBody(req, UpdateAiSchema, { maxBytes: 4096 });
   if (!parsed.ok) return parsed.response;
   const mut = mutationLimiter.reserve(`mut:${user.username.toLowerCase()}`);
@@ -118,6 +128,12 @@ export async function POST(req: Request) {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
+  if (!hasEluvixBrainAccess(user, cfg)) {
+    return jsonError(
+      `Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`,
+      403,
+    );
+  }
   if (!cfg.eluvixAdminKey) return jsonError('Eluvix admin key is not configured', 503);
   const parsed = await parseJsonBody(req, RotateSchema, { maxBytes: 4096, allowEmpty: true });
   if (!parsed.ok) return parsed.response;

@@ -26,6 +26,56 @@ export function eluvixUserIdFor(username: string): string {
   return `ldap:${username.trim().toLowerCase()}`;
 }
 
+export function hasEluvixBrainAccess(
+  user: { groups: string[] },
+  cfg: DeckNexusConfig = loadConfig(),
+): boolean {
+  const required = cfg.eluvixBrainGroup?.trim().toLowerCase();
+  if (!required) return true;
+  return user.groups.some((g) => g.trim().toLowerCase() === required);
+}
+
+export interface BrainPortalTokenResult {
+  token: string;
+  tenantId: string;
+  rolePreset: string;
+  brainUrl: string;
+}
+
+export async function mintBrainPortalToken(
+  cfg: DeckNexusConfig,
+  user: { username: string; displayName?: string; email?: string; isAdmin?: boolean },
+): Promise<BrainPortalTokenResult> {
+  if (!cfg.eluvixBrainUrl || !cfg.eluvixBrainGatewaySecret) {
+    throw new Error('Eluvix Brain portal-token bridge is not configured.');
+  }
+  const res = await fetch(`${cfg.eluvixBrainUrl}/api/v1/admin/portal-token`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-eluvix-gateway-secret': cfg.eluvixBrainGatewaySecret,
+    },
+    body: JSON.stringify({
+      username: user.username,
+      displayName: user.displayName,
+      email: user.email,
+      isAdmin: Boolean(user.isAdmin),
+    }),
+    signal: AbortSignal.timeout(cfg.upstreamTimeoutMs),
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok || typeof data.token !== 'string' || !data.token) {
+    const errObj = data.error as Record<string, unknown> | undefined;
+    throw new Error(String(errObj?.message || `Eluvix Brain returned HTTP ${res.status}`));
+  }
+  return {
+    token: data.token,
+    tenantId: String(data.tenantId || user.username.toLowerCase()),
+    rolePreset: String(data.rolePreset || 'power-member'),
+    brainUrl: String(data.brainUrl || cfg.eluvixBrainPublicUrl || 'https://brain.eluvix.com'),
+  };
+}
+
 const gatewayProbeCache = new TtlCache<EluvixGatewayStatus>(30_000);
 
 export class EluvixAdminClient {

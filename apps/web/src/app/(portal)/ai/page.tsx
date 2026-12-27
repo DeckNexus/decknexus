@@ -1,6 +1,6 @@
 'use client';
 
-import { RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Copy, ExternalLink, KeyRound, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   apiFetch,
@@ -45,6 +45,10 @@ interface AiState {
     chosenModel?: string;
     localZeroCost?: boolean;
   } | null;
+  brainAccess?: boolean;
+  brainGroup?: string;
+  brainConfigured?: boolean;
+  brainPublicUrl?: string;
 }
 
 const TIER_DESCRIPTIONS: Record<string, string> = {
@@ -134,6 +138,14 @@ export default function AiSettingsPage() {
       toast('error', err instanceof Error ? err.message : 'Revoke failed');
     }
   }
+  const [brainTokenBusy, setBrainTokenBusy] = useState(false);
+  const [brainToken, setBrainToken] = useState<{
+    token: string;
+    tenantId: string;
+    rolePreset: string;
+    brainUrl: string;
+  } | null>(null);
+  const [copiedBrainToken, setCopiedBrainToken] = useState(false);
   const lastSynced = useRef<string | null>(null);
 
   useEffect(() => {
@@ -190,6 +202,37 @@ export default function AiSettingsPage() {
     }
   }
 
+  async function mintBrainToken() {
+    setBrainTokenBusy(true);
+    setCopiedBrainToken(false);
+    try {
+      const res = await apiFetch<{
+        token: string;
+        tenantId: string;
+        rolePreset: string;
+        brainUrl: string;
+      }>('/api/ai/brain-token', { method: 'POST' });
+      setBrainToken(res);
+      toast('success', `Minted Brain login token for ${res.tenantId}. Copy it now — it is shown once.`);
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Failed to mint Brain token');
+    } finally {
+      setBrainTokenBusy(false);
+    }
+  }
+
+  async function copyBrainToken() {
+    if (!brainToken) return;
+    try {
+      await navigator.clipboard.writeText(brainToken.token);
+      setCopiedBrainToken(true);
+      toast('success', 'Copied Brain token to clipboard.');
+      setTimeout(() => setCopiedBrainToken(false), 2500);
+    } catch {
+      toast('error', 'Clipboard write failed — select and copy the token manually.');
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader title="ELUVIX SOVEREIGN AI & MEMORY">
@@ -222,6 +265,88 @@ export default function AiSettingsPage() {
         </EmptyState>
       ) : (
         <>
+          <section className={panelCls + ' border-emerald-500/30 space-y-4'} aria-label="Eluvix Sovereign Brain access">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-mono text-sm font-semibold text-emerald-300 flex items-center gap-2">
+                  <KeyRound className="h-4 w-4" aria-hidden />
+                  Eluvix Sovereign Brain ({state.brainPublicUrl || 'https://brain.eluvix.com'})
+                </h2>
+                <p className="text-xs text-slate-300 mt-1">
+                  Mint a personal <span className="font-mono text-cyan-300">elx_brain_</span> bearer token to sign into
+                  your isolated Brain cockpit. Access is gated by Kaus LDAP group{' '}
+                  <span className="font-mono text-slate-100">{state.brainGroup || 'eluvix-brain'}</span>.
+                </p>
+              </div>
+              {state.brainAccess && (
+                <div className="flex items-center gap-2">
+                  <a
+                    href={state.brainPublicUrl || 'https://brain.eluvix.com'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={btnGhost}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                    Open Brain
+                  </a>
+                  <button
+                    type="button"
+                    disabled={brainTokenBusy || state.brainConfigured === false}
+                    onClick={mintBrainToken}
+                    className={btnPrimary}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden />
+                    {brainTokenBusy ? 'Minting…' : 'Mint Brain Token'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!state.brainAccess ? (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 flex items-start gap-2.5 text-xs text-amber-200">
+                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" aria-hidden />
+                <div>
+                  <span className="font-semibold">Access restricted:</span> Your directory account is not a member of
+                  the <span className="font-mono">{state.brainGroup || 'eluvix-brain'}</span> LDAP group. Ask an
+                  administrator to add you to <span className="font-mono">{state.brainGroup || 'eluvix-brain'}</span>{' '}
+                  and refresh.
+                </div>
+              </div>
+            ) : brainToken ? (
+              <div className="rounded-lg border border-emerald-500/40 bg-slate-950/80 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-emerald-300">
+                    Tenant: <strong className="text-slate-100">{brainToken.tenantId}</strong> • Role:{' '}
+                    <strong className="text-slate-100">{brainToken.rolePreset}</strong> (shown once)
+                  </span>
+                  <button type="button" onClick={copyBrainToken} className={btnGhost}>
+                    {copiedBrainToken ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {copiedBrainToken ? 'Copied' : 'Copy Token'}
+                  </button>
+                </div>
+                <code className="block w-full break-all rounded bg-slate-900 border border-slate-800 px-3 py-2 text-xs font-mono text-cyan-200 select-all">
+                  {brainToken.token}
+                </code>
+                <p className="text-[11px] text-slate-400">
+                  Paste this token into &ldquo;Bootstrap / Device Bearer Token&rdquo; at{' '}
+                  <a
+                    href={brainToken.brainUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-cyan-300 underline"
+                  >
+                    {brainToken.brainUrl}
+                  </a>
+                  .
+                </p>
+              </div>
+            ) : null}
+          </section>
+
           <div className="grid md:grid-cols-2 gap-5 items-start">
             <section className={panelCls + ' border-accent/25 space-y-4'} aria-label="Routing and memory preferences">
               <h2 className="font-mono text-sm font-semibold text-accent">Default Switchyard Policy</h2>

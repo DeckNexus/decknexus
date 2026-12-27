@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { errorResponse, jsonError, jsonOk, parseJsonBody } from '@/lib/api';
 import { auditFromRequest } from '@/lib/audit';
 import { ELUVIX_TIERS, loadConfig } from '@/lib/config';
+import { hasEluvixBrainAccess } from '@/lib/eluvix';
 import { HeadscaleClient, sanitizeHeadscaleUsername } from '@/lib/headscale';
 import { detectNewWatchDevices } from '@/lib/notifications';
 import { provisionWatchPairingForUser } from '@/lib/orchestrator';
@@ -82,6 +83,12 @@ export async function POST(req: Request) {
   const cfg = loadConfig();
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
+  if (!hasEluvixBrainAccess(user, cfg)) {
+    return jsonError(
+      `Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for WatchTalk / Eluvix.`,
+      403,
+    );
+  }
   if (!cfg.allowDeviceRegistration && !user.isAdmin) {
     return jsonError('Device self-registration is disabled.', 403);
   }
