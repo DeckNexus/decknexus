@@ -21,8 +21,8 @@
     "check:version": "node scripts/check-version.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@types/node": "^22.13.5",
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "^22.20.8",
     "typescript": "7.1.2"
   },
   "packageManager": "pnpm@10.34.10",
