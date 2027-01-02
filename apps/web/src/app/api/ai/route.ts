@@ -72,6 +72,7 @@ export async function GET() {
     keys,
     gateway,
     adminConfigured: Boolean(cfg.eluvixAdminKey),
+    clientUrl: cfg.eluvixClientUrl,
     brainAccess: hasEluvixBrainAccess(user, cfg),
     brainGroup: cfg.eluvixBrainGroup,
     brainConfigured: Boolean(cfg.eluvixBrainUrl && cfg.eluvixBrainGatewaySecret),
@@ -85,10 +86,7 @@ export async function PUT(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
   if (!hasEluvixBrainAccess(user, cfg)) {
-    return jsonError(
-      `Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`,
-      403,
-    );
+    return jsonError(`Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`, 403);
   }
   const parsed = await parseJsonBody(req, UpdateAiSchema, { maxBytes: 4096 });
   if (!parsed.ok) return parsed.response;
@@ -129,10 +127,7 @@ export async function POST(req: Request) {
   const user = await getSessionUser(cfg, { requireFreshLdap: true });
   if (!user) return jsonError('Unauthorized', 401);
   if (!hasEluvixBrainAccess(user, cfg)) {
-    return jsonError(
-      `Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`,
-      403,
-    );
+    return jsonError(`Access denied: membership in LDAP group "${cfg.eluvixBrainGroup}" is required for Eluvix.`, 403);
   }
   if (!cfg.eluvixAdminKey) return jsonError('Eluvix admin key is not configured', 503);
   const parsed = await parseJsonBody(req, RotateSchema, { maxBytes: 4096, allowEmpty: true });

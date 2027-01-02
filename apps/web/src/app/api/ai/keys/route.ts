@@ -70,14 +70,12 @@ export async function GET() {
   return jsonOk({ adminConfigured: true, keys, models, ...(degraded.length ? { degraded } : {}) });
 }
 
+export const MINTABLE_ELUVIX_SCOPES = ['chat', 'embeddings', 'audio', 'images', 'mcp', 'rerank'] as const;
+
 const MintSchema = z
   .object({
     label: z.string().trim().min(1).max(80),
-    scopes: z
-      .array(z.enum(['chat', 'audio', 'memory', 'tools']))
-      .min(1)
-      .max(4)
-      .default(['chat']),
+    scopes: z.array(z.enum(MINTABLE_ELUVIX_SCOPES)).min(1).max(MINTABLE_ELUVIX_SCOPES.length).default(['chat']),
     maxDailySpendUsd: z.number().min(0).max(1000).optional(),
     expiresInDays: z.number().int().min(1).max(365).optional(),
     currentPassword: z.string().min(1).max(256).optional(),

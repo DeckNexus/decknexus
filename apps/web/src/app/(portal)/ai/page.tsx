@@ -38,6 +38,7 @@ interface AiState {
     createdAt?: string;
   }>;
   adminConfigured?: boolean;
+  clientUrl?: string;
   degraded?: string[];
   gateway?: {
     reachable: boolean;
@@ -87,11 +88,12 @@ export default function AiSettingsPage() {
     degraded?: string[];
   }>('/api/ai/keys');
   const [mintLabel, setMintLabel] = useState('');
-  const [mintScopes, setMintScopes] = useState<string[]>(['chat']);
+  const [mintScopes, setMintScopes] = useState<string[]>(['chat', 'embeddings']);
   const [mintCap, setMintCap] = useState('');
   const [mintDays, setMintDays] = useState('30');
   const [mintBusy, setMintBusy] = useState(false);
   const [mintedSecret, setMintedSecret] = useState('');
+  const [clientTab, setClientTab] = useState<'opencode' | 'curl' | 'sdk' | 'continue' | 'openwebui'>('opencode');
 
   async function mintAgentKey() {
     setMintBusy(true);
@@ -333,12 +335,7 @@ export default function AiSettingsPage() {
                 </code>
                 <p className="text-[11px] text-slate-400">
                   Paste this token into &ldquo;Bootstrap / Device Bearer Token&rdquo; at{' '}
-                  <a
-                    href={brainToken.brainUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-cyan-300 underline"
-                  >
+                  <a href={brainToken.brainUrl} target="_blank" rel="noreferrer" className="text-cyan-300 underline">
                     {brainToken.brainUrl}
                   </a>
                   .
@@ -575,7 +572,7 @@ export default function AiSettingsPage() {
                 </div>
                 <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
                   <legend className="text-xs font-mono uppercase tracking-wider text-muted mb-1">Scopes</legend>
-                  {['chat', 'audio', 'memory', 'tools'].map((scope) => (
+                  {['chat', 'embeddings', 'audio', 'images', 'mcp', 'rerank'].map((scope) => (
                     <label key={scope} className="flex items-center gap-2 text-sm text-ink cursor-pointer min-h-11">
                       <input
                         type="checkbox"
@@ -601,10 +598,19 @@ export default function AiSettingsPage() {
                 </button>
                 {mintedSecret && (
                   <div className="rounded-lg bg-obsidian border border-accent/30 p-3 space-y-2">
-                    <p className="text-xs font-mono text-warn">Shown once — copy it now.</p>
+                    <p className="text-xs font-mono text-warn">
+                      Shown once — copy it now and export it as <span className="text-ink">ELUVIX_API_KEY</span> in your
+                      shell (do not commit keys to disk).
+                    </p>
                     <div className="flex items-center gap-2">
                       <code className="text-xs text-accent-ink break-all flex-1">{mintedSecret}</code>
                       <CopyButton text={mintedSecret} label="Copy agent key" />
+                    </div>
+                    <div className="flex items-center gap-2 rounded bg-panel/70 border border-border px-2.5 py-1.5">
+                      <code className="text-[11px] text-ink break-all flex-1">
+                        {`export ELUVIX_API_KEY="${mintedSecret}"`}
+                      </code>
+                      <CopyButton text={`export ELUVIX_API_KEY="${mintedSecret}"`} label="Copy shell export command" />
                     </div>
                     <button type="button" className={btnGhost} onClick={() => setMintedSecret('')}>
                       Done, hide key
@@ -614,6 +620,339 @@ export default function AiSettingsPage() {
               </div>
             </section>
           </div>
+
+          {(() => {
+            const baseClientUrl = (state.clientUrl || 'http://10.80.0.200:3588').replace(/\/+$/, '');
+            const openaiBaseUrl = `${baseClientUrl}/api/v1`;
+            const ollamaBaseUrl = `${baseClientUrl}/api`;
+            const activeModel = tier || state.tier || 'auto';
+
+            const opencodeModels: Record<string, { name: string }> = {
+              auto: { name: 'Auto (Eluvix Intelligent Mesh Router)' },
+            };
+            if (activeModel !== 'auto') {
+              opencodeModels[activeModel] = { name: activeModel };
+            }
+            const opencodeSnippet = JSON.stringify(
+              {
+                $schema: 'https://opencode.ai/config.json',
+                provider: {
+                  'Eluvix-Kaus': {
+                    npm: '@ai-sdk/openai-compatible',
+                    name: 'Eluvix Router (LAN)',
+                    options: {
+                      baseURL: openaiBaseUrl,
+                      apiKey: '{env:ELUVIX_API_KEY}',
+                    },
+                    models: opencodeModels,
+                  },
+                },
+              },
+              null,
+              2,
+            );
+
+            const curlSnippet = `export ELUVIX_API_KEY="elx_your_key_here"
+
+# OpenAI-compatible chat completion (supports reasoning_effort)
+curl -sS ${openaiBaseUrl}/chat/completions \\
+  -H "Authorization: Bearer $ELUVIX_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${activeModel}",
+    "reasoning_effort": "medium",
+    "messages": [{"role": "user", "content": "ping"}]
+  }'
+
+# Ollama-compatible chat
+curl -sS ${ollamaBaseUrl}/chat \\
+  -H "Authorization: Bearer $ELUVIX_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${activeModel}",
+    "stream": false,
+    "messages": [{"role": "user", "content": "ping"}]
+  }'
+
+# Ollama-compatible model list
+curl -sS ${ollamaBaseUrl}/tags \\
+  -H "Authorization: Bearer $ELUVIX_API_KEY"`;
+
+            const sdkSnippet = `# Python (pip install openai)
+import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="${openaiBaseUrl}",
+    api_key=os.environ["ELUVIX_API_KEY"],
+)
+
+resp = client.chat.completions.create(
+    model="${activeModel}",
+    messages=[{"role": "user", "content": "Hello from Python!"}],
+)
+print(resp.choices[0].message.content)
+
+# Node.js / TypeScript (npm install openai)
+import OpenAI from "openai";
+
+const jsClient = new OpenAI({
+  baseURL: "${openaiBaseUrl}",
+  apiKey: process.env.ELUVIX_API_KEY,
+});
+
+const jsResp = await jsClient.chat.completions.create({
+  model: "${activeModel}",
+  messages: [{ role: "user", content: "Hello from JS!" }],
+});
+console.log(jsResp.choices[0].message.content);`;
+
+            const continueSnippet = `name: Eluvix LAN
+version: 1.0.0
+schema: v1
+models:
+  - name: Eluvix (${activeModel})
+    provider: openai
+    model: ${activeModel}
+    apiBase: ${openaiBaseUrl}
+    apiKey: \${{ secrets.ELUVIX_API_KEY }}`;
+
+            const openWebUiSnippet = `Admin Panel -> Settings -> Connections -> OpenAI API
+URL:     ${openaiBaseUrl}
+API Key: <your elx_... key>`;
+
+            const tabs: Array<{
+              id: 'opencode' | 'curl' | 'sdk' | 'continue' | 'openwebui';
+              label: string;
+              fileHint: string;
+              code: string;
+            }> = [
+              {
+                id: 'opencode',
+                label: 'OpenCode',
+                fileHint: '~/.config/opencode/opencode.json',
+                code: opencodeSnippet,
+              },
+              {
+                id: 'curl',
+                label: 'curl (OpenAI & Ollama)',
+                fileHint: 'Shell commands',
+                code: curlSnippet,
+              },
+              {
+                id: 'sdk',
+                label: 'Python & Node SDKs',
+                fileHint: 'Official openai SDK',
+                code: sdkSnippet,
+              },
+              {
+                id: 'continue',
+                label: 'Continue',
+                fileHint: '~/.continue/config.yaml',
+                code: continueSnippet,
+              },
+              {
+                id: 'openwebui',
+                label: 'Open WebUI',
+                fileHint: 'Connection settings',
+                code: openWebUiSnippet,
+              },
+            ];
+            const activeTab = tabs.find((t) => t.id === clientTab) ?? tabs[0];
+
+            return (
+              <section
+                className={panelCls + ' border-accent/30 space-y-5'}
+                aria-label="Connect your tools to the LAN and WireGuard AI gateway"
+              >
+                <div>
+                  <h2 className="font-mono text-sm font-semibold text-accent">
+                    Connect Your Tools — LAN &amp; WireGuard AI Gateway ({baseClientUrl})
+                  </h2>
+                  <p className="text-xs text-muted mt-1 leading-relaxed">
+                    Everything behind the firewall (LAN and Headscale/WireGuard mesh devices with{' '}
+                    <code className="font-mono text-ink">--accept-routes</code>) connects to{' '}
+                    <code className="font-mono text-accent-ink">{baseClientUrl}</code> for both{' '}
+                    <strong className="text-ink">OpenAI-compatible</strong> and{' '}
+                    <strong className="text-ink">Ollama-compatible</strong> inference using a personal{' '}
+                    <code className="font-mono text-accent">elx_</code> Bearer key minted above. The Sovereign Brain URL
+                    ({state.brainPublicUrl || 'https://brain.eluvix.com'}) is only for the Brain web cockpit UI, not{' '}
+                    <code className="font-mono text-ink">/api/v1</code> client SDKs.
+                  </p>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div className="rounded-lg border border-border bg-obsidian/70 p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-mono uppercase tracking-wider text-muted">OpenAI Base URL</div>
+                      <code className="text-xs font-mono text-accent-ink break-all">{openaiBaseUrl}</code>
+                      <div className="text-[11px] text-faint mt-0.5">/v1/* alias also supported</div>
+                    </div>
+                    <CopyButton text={openaiBaseUrl} label="Copy OpenAI base URL" />
+                  </div>
+                  <div className="rounded-lg border border-border bg-obsidian/70 p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-mono uppercase tracking-wider text-muted">Ollama Base URL</div>
+                      <code className="text-xs font-mono text-accent-ink break-all">{ollamaBaseUrl}</code>
+                      <div className="text-[11px] text-faint mt-0.5">Bearer auth required</div>
+                    </div>
+                    <CopyButton text={ollamaBaseUrl} label="Copy Ollama base URL" />
+                  </div>
+                  <div className="rounded-lg border border-border bg-obsidian/70 p-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+                        Health &amp; Version (no auth)
+                      </div>
+                      <code className="text-xs font-mono text-accent-ink break-all">{baseClientUrl}/api/health</code>
+                      <div className="text-[11px] text-faint mt-0.5">also /api/version</div>
+                    </div>
+                    <CopyButton text={`${baseClientUrl}/api/health`} label="Copy health URL" />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    {tabs.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={clientTab === tab.id}
+                        onClick={() => setClientTab(tab.id)}
+                        className={clientTab === tab.id ? btnPrimary : btnGhost}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-obsidian p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-muted">
+                        {activeTab.label} — <span className="text-ink">{activeTab.fileHint}</span>
+                      </span>
+                      <CopyButton text={activeTab.code} label={`Copy ${activeTab.label} snippet`} />
+                    </div>
+                    <pre className="text-xs font-mono text-accent-ink overflow-x-auto whitespace-pre leading-relaxed">
+                      <code>{activeTab.code}</code>
+                    </pre>
+                    {activeTab.id === 'opencode' && (
+                      <p className="text-xs text-muted pt-1 border-t border-border/80">
+                        Tip: If OpenCode reports a missing API key after you{' '}
+                        <code className="font-mono text-ink">export ELUVIX_API_KEY=...</code>, restart its background
+                        daemon so it inherits your environment:{' '}
+                        <code className="font-mono text-accent-ink">
+                          pkill -f &quot;opencode serve --service&quot;; opencode
+                        </code>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <details className="rounded-lg border border-border bg-obsidian/50 p-3">
+                  <summary className="text-xs font-mono uppercase tracking-wider text-muted cursor-pointer">
+                    Endpoint Reference &amp; Caveats
+                  </summary>
+                  <div className="mt-3 space-y-4">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs font-mono">
+                        <caption className="sr-only">Eluvix LAN and WireGuard gateway endpoints</caption>
+                        <thead>
+                          <tr className="border-b border-border text-muted">
+                            <th scope="col" className="py-1.5 pr-3 font-medium">
+                              Protocol
+                            </th>
+                            <th scope="col" className="py-1.5 pr-3 font-medium">
+                              Method &amp; Path
+                            </th>
+                            <th scope="col" className="py-1.5 pr-3 font-medium">
+                              Auth
+                            </th>
+                            <th scope="col" className="py-1.5 font-medium">
+                              Notes
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60 text-ink">
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">Health</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">GET /api/health</td>
+                            <td className="py-1.5 pr-3">None</td>
+                            <td className="py-1.5 text-muted">Router health probe</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">OpenAI</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">GET /api/v1/models</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">Available models and aliases</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">OpenAI</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">POST /api/v1/chat/completions</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">
+                              SSE &amp; JSON; normalizes DeepSeek V4 reasoning_effort
+                            </td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">OpenAI</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">POST /api/v1/embeddings</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">Vector embeddings</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">Ollama</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">GET /api/version</td>
+                            <td className="py-1.5 pr-3">None</td>
+                            <td className="py-1.5 text-muted">Ollama-compatible version JSON</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">Ollama</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">GET /api/tags, POST /api/show, GET /api/ps</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">Model catalog, metadata, and running models</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">Ollama</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">POST /api/chat, POST /api/generate</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">Non-streaming JSON or NDJSON stream</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1.5 pr-3 text-muted">Ollama</td>
+                            <td className="py-1.5 pr-3 text-accent-ink">POST /api/embed, POST /api/embeddings</td>
+                            <td className="py-1.5 pr-3">Bearer</td>
+                            <td className="py-1.5 text-muted">Embeddings in Ollama format</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <ul className="list-disc pl-5 space-y-1 text-xs text-muted leading-relaxed">
+                      <li>
+                        <strong className="text-ink">Stock ollama CLI:</strong> The standard{' '}
+                        <code className="font-mono text-ink">ollama</code> binary does not send an{' '}
+                        <code className="font-mono text-ink">Authorization: Bearer</code> header and receives{' '}
+                        <code className="font-mono text-ink">401</code> on authenticated{' '}
+                        <code className="font-mono text-ink">/api/*</code> routes. Use OpenAI-compatible SDKs/tools or
+                        clients that support custom Bearer headers.
+                      </li>
+                      <li>
+                        <strong className="text-ink">Transport security:</strong>{' '}
+                        <code className="font-mono text-accent-ink">{baseClientUrl}</code> is plaintext HTTP strictly
+                        for trusted LAN and WireGuard mesh networks behind the firewall — do not expose port{' '}
+                        <code className="font-mono text-ink">3588</code> to WAN.
+                      </li>
+                      <li>
+                        <strong className="text-ink">In-cluster workloads:</strong> Services inside the kaus k3s cluster
+                        should use{' '}
+                        <code className="font-mono text-ink">http://eluvix.eluvix.svc.cluster.local:3588</code> instead
+                        of looping through the VIP.
+                      </li>
+                    </ul>
+                  </div>
+                </details>
+              </section>
+            );
+          })()}
         </>
       )}
     </div>

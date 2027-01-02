@@ -43,6 +43,7 @@ export interface DeckNexusConfig {
   watchtalkTailnetWsUrl: string;
   watchtalkWanWsUrl: string;
   eluvixApiUrl: string;
+  eluvixClientUrl: string;
   eluvixAdminKey: string;
   eluvixBrainUrl: string;
   eluvixBrainPublicUrl: string;
@@ -123,6 +124,7 @@ export const KNOWN_ENV_KEYS = new Set([
   'DECKNEXUS_WATCHTALK_TAILNET_WS_URL',
   'DECKNEXUS_WATCHTALK_WAN_WS_URL',
   'DECKNEXUS_ELUVIX_API_URL',
+  'DECKNEXUS_ELUVIX_CLIENT_URL',
   'DECKNEXUS_ELUVIX_ADMIN_KEY',
   'DECKNEXUS_ELUVIX_ADMIN_KEY_FILE',
   'DECKNEXUS_ELUVIX_BRAIN_URL',
@@ -387,12 +389,17 @@ function parseConfig(env: Env): DeckNexusConfig {
   } catch {
     throw new ConfigError(`Invalid URL for DECKNEXUS_ELUVIX_API_URL: "${eluvixApiUrl}"`);
   }
+  const eluvixClientUrl = normalizeEluvixUrl(pick(env, 'DECKNEXUS_ELUVIX_CLIENT_URL') || 'http://10.80.0.200:3588');
+  try {
+    const parsedClientUrl = new URL(eluvixClientUrl);
+    if (parsedClientUrl.protocol !== 'http:' && parsedClientUrl.protocol !== 'https:') {
+      throw new Error('unsupported protocol');
+    }
+  } catch {
+    throw new ConfigError(`Invalid URL for DECKNEXUS_ELUVIX_CLIENT_URL: "${eluvixClientUrl}"`);
+  }
   const eluvixBrainUrl = (pick(env, 'DECKNEXUS_ELUVIX_BRAIN_URL') || '').trim().replace(/\/+$/, '');
-  const eluvixBrainPublicUrl = parseUrl(
-    env,
-    'DECKNEXUS_ELUVIX_BRAIN_PUBLIC_URL',
-    'https://brain.eluvix.com',
-  );
+  const eluvixBrainPublicUrl = parseUrl(env, 'DECKNEXUS_ELUVIX_BRAIN_PUBLIC_URL', 'https://brain.eluvix.com');
   const eluvixBrainGroup = (pick(env, 'DECKNEXUS_ELUVIX_BRAIN_GROUP') ?? 'eluvix-brain').trim().toLowerCase();
   const watchtalkTailnetWsUrl = parseUrl(
     env,
@@ -511,6 +518,7 @@ function parseConfig(env: Env): DeckNexusConfig {
     watchtalkTailnetWsUrl,
     watchtalkWanWsUrl,
     eluvixApiUrl,
+    eluvixClientUrl,
     eluvixAdminKey: readSecret(env, 'DECKNEXUS_ELUVIX_ADMIN_KEY'),
     eluvixBrainUrl,
     eluvixBrainPublicUrl,
@@ -599,6 +607,7 @@ export function getAuthenticatedConfig(cfg: DeckNexusConfig = loadConfig()) {
     headscalePublicUrl: cfg.headscalePublicUrl,
     watchtalkTailnetWsUrl: cfg.watchtalkTailnetWsUrl,
     watchtalkWanWsUrl: cfg.watchtalkWanWsUrl,
+    eluvixClientUrl: cfg.eluvixClientUrl,
     defaultTier: cfg.defaultTier,
     tiers: [...ELUVIX_TIERS],
     authMode: cfg.authMode,

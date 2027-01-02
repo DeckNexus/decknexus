@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MINTABLE_ELUVIX_SCOPES } from '../../app/api/ai/keys/route';
 import { loadConfig } from '../config';
 import { EluvixAdminClient, eluvixUserIdFor } from '../eluvix';
 import { provisionWatchPairingForUser } from '../orchestrator';
@@ -13,7 +14,20 @@ describe('WatchTalk & Eluvix integration in DeckNexus', () => {
       VOXNEXUS_WATCHTALK_API_URL: 'http://127.0.0.1:9999/',
     });
     expect(cfg.eluvixApiUrl).toBe('https://127.0.0.1:3588');
+    expect(cfg.eluvixClientUrl).toBe('http://10.80.0.200:3588');
     expect(cfg.watchtalkApiUrl).toBe('http://127.0.0.1:8765');
+
+    const custom = loadConfig({
+      DECKNEXUS_ELUVIX_CLIENT_URL: 'http://10.80.0.250:3588/api/v1/',
+    });
+    expect(custom.eluvixClientUrl).toBe('http://10.80.0.250:3588');
+  });
+
+  it('exposes router-valid mintable Eluvix scopes without legacy memory/tools names', () => {
+    expect(MINTABLE_ELUVIX_SCOPES).toContain('chat');
+    expect(MINTABLE_ELUVIX_SCOPES).toContain('embeddings');
+    expect(MINTABLE_ELUVIX_SCOPES).not.toContain('memory');
+    expect(MINTABLE_ELUVIX_SCOPES).not.toContain('tools');
   });
 
   it('includes watchtalk and eluvix tagOwners in compiled Headscale ACL policy', () => {

@@ -49,12 +49,7 @@ export async function POST(req: Request) {
     );
     return jsonOk(minted);
   } catch (err) {
-    auditFromRequest(
-      req,
-      ip,
-      { actor: user.username, action: 'ai.brain_token_mint', outcome: 'failure' },
-      cfg,
-    );
+    auditFromRequest(req, ip, { actor: user.username, action: 'ai.brain_token_mint', outcome: 'failure' }, cfg);
     return errorResponse(err, 'Failed to mint Eluvix Brain token', { status: 502, req });
   }
 }

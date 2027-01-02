@@ -26,10 +26,7 @@ export function eluvixUserIdFor(username: string): string {
   return `ldap:${username.trim().toLowerCase()}`;
 }
 
-export function hasEluvixBrainAccess(
-  user: { groups: string[] },
-  cfg: DeckNexusConfig = loadConfig(),
-): boolean {
+export function hasEluvixBrainAccess(user: { groups: string[] }, cfg: DeckNexusConfig = loadConfig()): boolean {
   const required = cfg.eluvixBrainGroup?.trim().toLowerCase();
   if (!required) return true;
   return user.groups.some((g) => g.trim().toLowerCase() === required);
